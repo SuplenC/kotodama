@@ -499,7 +499,7 @@ The row for the highlighted text itself offers the transforms and the counts in 
 
 Its app, `text`, gives all of these for what is typed or pasted after its word: the shapes the text reads as, then its uppercase, lowercase and title case, trimmed when there is whitespace around it, its lines sorted when it has more than one, and its counts. The search asks it nothing (`in_search = false`).
 
-Each Result carries the text its Actions work on, and works out the form an Action copies when it runs, so the Extension holds nothing between messages. It reads at most 64 kB, the Selected text's limit; a pretty-printed result is at most 128 kB, and a longer one isn't offered.
+Each Result carries the text its Actions work on, and works out the form an Action copies when it runs, so the Extension holds nothing between messages. It reads at most 64 kB, the Selected text's limit; a pretty-printed result is at most 256 kB, which the longest minified JSON fits when it is flat or two levels deep, and a longer one isn't offered: minified JSON nested deeper has no Reading.
 
 Its `manifest.toml` runs `./kotodama-text-tools`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/text-tools/`.
 

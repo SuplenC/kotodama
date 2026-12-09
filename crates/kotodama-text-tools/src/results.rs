@@ -7,6 +7,10 @@
 //! form they copy, which is worked out when one runs, so a Result holds no
 //! more than its text and its title.
 //!
+//! JSON reads as its other style, pretty-printed or minified. Minified JSON
+//! whose pretty form would pass [`MAX_OUTPUT`], which only JSON nested deep
+//! does, has no other form within the bounds, and so no Reading.
+//!
 //! # Owns
 //!
 //! - What a text reads as ([`Found`]) and the Item that offers it.
@@ -180,9 +184,11 @@ fn found(text: &str) -> Vec<Found> {
 }
 
 /// A JSON object or array with something to lay out, in the other style:
-/// pretty-printed, or minified when it is pretty already or would be too
-/// long pretty. Written in neither style, it is offered minified too, by a
-/// second Action.
+/// pretty-printed, or minified when it is pretty already or would be past
+/// [`MAX_OUTPUT`] pretty. Written in neither style, it is offered minified
+/// too, by a second Action. Minified already and past [`MAX_OUTPUT`]
+/// pretty, as only JSON nested deep is, it has no form to offer, and no
+/// Reading: one that only said it is JSON would be no use.
 fn json(text: &str) -> Option<Found> {
     let json = json::parse(text)?;
     if !json.has_structure() {

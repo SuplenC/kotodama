@@ -44,11 +44,13 @@ pub use crate::results::typed;
 pub const MAX_INPUT: usize = 64 * 1024;
 
 /// The longest result, in bytes, of a form that can grow past its text:
-/// pretty-printed JSON, whose indentation grows with its depth. Twice
-/// [`MAX_INPUT`], as pretty-printing a minified text about doubles it; a
-/// longer one isn't offered. The case transforms grow by at most three
-/// times, Unicode's longest case mapping, and every other form shrinks.
-pub const MAX_OUTPUT: usize = 2 * MAX_INPUT;
+/// pretty-printed JSON, whose indentation grows with its depth. Four times
+/// [`MAX_INPUT`], so the pretty form of the longest minified JSON fits when
+/// it is flat or two levels deep: a flat array of one-digit numbers grows two
+/// and a half times, as each `0,` takes a line of its own, indented. A longer
+/// one isn't offered. The case transforms grow by at most three times,
+/// Unicode's longest case mapping, and every other form shrinks.
+pub const MAX_OUTPUT: usize = 4 * MAX_INPUT;
 
 /// The most characters of a result a Result's title shows.
 pub const TITLE_CHARS: usize = 120;
