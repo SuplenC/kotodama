@@ -1246,6 +1246,40 @@ fn a_reading_prints_its_sort_and_nothing_of_its_item() {
 }
 
 #[test]
+fn a_row_made_from_a_reading_prints_nothing_of_its_item_but_its_kind() {
+    let row = ShownResult {
+        extension: "calculator".into(),
+        item: Item {
+            id: "sum-of-475,237".into(),
+            kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
+            title: "143,636".into(),
+            subtitle: Some("+475,237 -331,601".into()),
+            keywords: vec!["475,237".into()],
+            ..items()[0].clone()
+        },
+        contributed: Vec::new(),
+        highlights: vec![0, 1],
+        alias: None,
+        unavailable: None,
+        primary: None,
+    };
+    let message = ToFrontEnd::Results {
+        version: 3,
+        results: vec![row.clone()],
+        scope: None,
+    };
+
+    let printed = [format!("{row:?}"), format!("{row:#?}"), format!("{message:?}")];
+
+    for printed in printed {
+        for secret in ["143,636", "475,237", "sum-of"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(printed.contains("calculator.sum"), "{printed}");
+    }
+}
+
+#[test]
 fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
     let item = Item {
         id: "selected-text".into(),
