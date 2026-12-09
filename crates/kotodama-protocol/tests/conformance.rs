@@ -1347,6 +1347,59 @@ fn a_run_on_another_result_prints_its_id() {
 }
 
 #[test]
+fn an_item_named_to_its_extension_prints_its_kinds_name_alone() {
+    let run = |id: &str, kind: ItemKind| ToExtension::RunAction {
+        invocation: 7,
+        action: "open".into(),
+        item: ItemRef { id: id.into(), kind },
+        arguments: BTreeMap::new(),
+    };
+    let runs = [
+        (
+            run(
+                "https://example.com/highlighted",
+                ItemKind::Url {
+                    url: "https://example.com/highlighted".into(),
+                },
+            ),
+            "url",
+        ),
+        (
+            run(
+                "/home/user/highlighted.txt",
+                ItemKind::File {
+                    path: "/home/user/highlighted.txt".into(),
+                },
+            ),
+            "file",
+        ),
+        (
+            run(
+                "the-highlighted-text",
+                ItemKind::Text {
+                    text: "the highlighted text".into(),
+                },
+            ),
+            "text",
+        ),
+    ];
+
+    for (run, kind) in runs {
+        let ToExtension::RunAction { item, .. } = &run else {
+            unreachable!();
+        };
+        assert_eq!(
+            format!("{item:?}"),
+            format!("ItemRef {{ kind: {kind:?}, id: <redacted> }}")
+        );
+        for printed in [format!("{run:?}"), format!("{run:#?}")] {
+            assert!(!printed.contains("highlighted"), "{printed}");
+            assert!(printed.contains(kind), "{printed}");
+        }
+    }
+}
+
+#[test]
 fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
     let item = Item {
         id: "selected-text".into(),
