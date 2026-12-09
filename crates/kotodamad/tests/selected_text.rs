@@ -310,6 +310,23 @@ fn a_menu_that_goes_away_before_it_shows_drops_the_text() {
 }
 
 #[test]
+fn a_menu_that_goes_away_during_the_read_takes_the_read_with_it() {
+    let mut d = desk("");
+    d.highlight();
+    d.h.advance(SECOND);
+    d.toggle();
+    let (id, _) = d.reads()[0];
+
+    d.h.event(Event::FrontEndDown { front_end: d.menu.id });
+    d.answer(id, Some("hello"));
+    d.menu = d.h.front_end();
+    let rows = d.typed("");
+
+    assert_eq!(d.h.daemon.selected_text(), None);
+    assert_eq!(plain_row(&rows), None);
+}
+
+#[test]
 fn the_command_hanging_up_keeps_the_text_for_the_menu() {
     let mut d = desk("");
     d.open_on("hello", SECOND);
