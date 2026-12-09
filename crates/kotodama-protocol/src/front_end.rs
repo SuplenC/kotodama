@@ -486,7 +486,10 @@ pub struct OfferedAction {
 }
 
 /// Names a Result: the Extension that owns its Item and the Item's id.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the id of a row of the Selected text as `<redacted>`:
+/// a Reading's id may hold the text.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ResultRef {
     pub extension: String,
     pub id: String,
@@ -495,6 +498,19 @@ pub struct ResultRef {
     /// them alone, and never among them otherwise.
     #[serde(default)]
     pub selected_text: bool,
+}
+
+impl fmt::Debug for ResultRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("ResultRef");
+        debug.field("extension", &self.extension);
+        if self.selected_text {
+            debug.field("id", &format_args!("<redacted>"));
+        } else {
+            debug.field("id", &self.id);
+        }
+        debug.field("selected_text", &self.selected_text).finish()
+    }
 }
 
 /// Names an Action: the Extension that runs it and the Action's id.
