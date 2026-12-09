@@ -597,7 +597,7 @@ fn the_manifest_patterns_send_no_prose() {
 #[test]
 fn copy_on_a_reading_copies_what_it_read_made_whole() {
     let dir = tempfile::tempdir().unwrap();
-    let config = Config::read(&Table::new(), "en");
+    let config = Config::read(&Table::new(), &language("en"));
     let cases = [
         ("example.com", "https://example.com".to_owned()),
         ("mailto:me@example.com", "me@example.com".to_owned()),
@@ -614,7 +614,7 @@ fn copy_on_a_reading_copies_what_it_read_made_whole() {
 #[test]
 fn open_on_a_reading_runs_the_opener() {
     let dir = tempfile::tempdir().unwrap();
-    let config = Config::read(&Table::new(), "en");
+    let config = Config::read(&Table::new(), &language("en"));
     let cases = [
         ("example.com", "https://example.com"),
         ("me@example.com", "mailto:me@example.com"),
@@ -634,7 +634,7 @@ fn open_on_a_reading_runs_the_opener() {
 
 #[test]
 fn copy_is_no_action_of_a_live_result() {
-    let config = Config::read(&Table::new(), "en");
+    let config = Config::read(&Table::new(), &language("en"));
     let item = results("example.com", &default_engines()).remove(0).item.to_ref();
 
     assert_eq!(run(COPY, &item, &config), None);
@@ -659,7 +659,7 @@ fn opened(run: Option<Run>) -> String {
 
 #[test]
 fn the_actions_on_text_open_a_search_a_translation_and_a_definition() {
-    let config = Config::read(&Table::new(), "pl");
+    let config = Config::read(&Table::new(), &language("pl"));
 
     assert_eq!(
         opened(run(SEARCH, &text(" tom & jerry\n"), &config)),
@@ -671,7 +671,7 @@ fn the_actions_on_text_open_a_search_a_translation_and_a_definition() {
     );
     assert_eq!(
         opened(run(DEFINE, &text("serendipity"), &config)),
-        "https://en.wiktionary.org/w/index.php?search=serendipity"
+        "https://pl.wiktionary.org/w/index.php?search=serendipity"
     );
 }
 
@@ -679,9 +679,9 @@ fn the_actions_on_text_open_a_search_a_translation_and_a_definition() {
 fn search_uses_the_first_engine_and_says_when_there_is_none() {
     let config = Config::read(
         &table(r#"engines = [{ name = "Kagi", url = "https://kagi.com/search?q={query}" }]"#),
-        "en",
+        &language("en"),
     );
-    let none = Config::read(&table("engines = []"), "en");
+    let none = Config::read(&table("engines = []"), &language("en"));
 
     assert_eq!(opened(run(SEARCH, &text("x"), &config)), "https://kagi.com/search?q=x");
     assert_eq!(run(SEARCH, &text("x"), &none), Some(Run::NoEngine));
@@ -689,7 +689,7 @@ fn search_uses_the_first_engine_and_says_when_there_is_none() {
 
 #[test]
 fn the_actions_on_text_are_no_actions_of_other_kinds() {
-    let config = Config::read(&Table::new(), "en");
+    let config = Config::read(&Table::new(), &language("en"));
     let item = results("x", &default_engines()).remove(0).item.to_ref();
 
     for action in [SEARCH, TRANSLATE, DEFINE] {
@@ -702,7 +702,7 @@ fn the_actions_on_text_are_no_actions_of_other_kinds() {
 /// text can't end the query, add a parameter or be filled in again.
 #[test]
 fn the_text_goes_whole_and_encoded_into_each_page() {
-    let config = Config::read(&Table::new(), "en");
+    let config = Config::read(&Table::new(), &language("en"));
     let cases = [
         ("c# x", "c%23%20x"),
         ("1+1", "1%2B1"),
@@ -734,7 +734,7 @@ fn the_text_goes_whole_and_encoded_into_each_page() {
 
 #[test]
 fn a_long_text_is_cut_before_it_goes_in_a_url() {
-    let config = Config::read(&table(r#"define = "https://x.example/{query}""#), "en");
+    let config = Config::read(&table(r#"define = "https://x.example/{query}""#), &language("en"));
     let long = "ż".repeat(MAX_QUERY_CHARS + 10);
 
     let url = opened(run(DEFINE, &text(&long), &config));
@@ -751,7 +751,7 @@ fn translate_and_define_come_from_the_config_with_the_language_filled_in() {
             define = "https://www.dictionary.com/browse/{query}"
             "#,
         ),
-        "de",
+        &language("de"),
     );
 
     assert_eq!(config.translate, "https://www.deepl.com/translator#auto/de/{query}");
@@ -760,7 +760,10 @@ fn translate_and_define_come_from_the_config_with_the_language_filled_in() {
 
 #[test]
 fn a_template_without_its_query_or_of_another_type_keeps_the_default() {
-    let config = Config::read(&table("translate = \"https://example.com\"\ndefine = 3"), "en");
+    let config = Config::read(
+        &table("translate = \"https://example.com\"\ndefine = 3"),
+        &language("en"),
+    );
 
     assert_eq!(config.translate, DEFAULT_TRANSLATE.replace(LANGUAGE, "en"));
     assert_eq!(config.define, DEFAULT_DEFINE.replace(LANGUAGE, "en"));
@@ -782,7 +785,7 @@ fn a_template_that_is_no_web_page_keeps_the_default() {
             ]
             "#,
         ),
-        "en",
+        &language("en"),
     );
 
     assert_eq!(config.translate, DEFAULT_TRANSLATE.replace(LANGUAGE, "en"));
@@ -814,6 +817,78 @@ fn the_language_is_the_locales_and_english_without_one() {
     ];
 
     for (locale, expected) in cases {
-        assert_eq!(language(locale), expected, "{locale:?}");
+        assert_eq!(language(locale).code, expected, "{locale:?}");
     }
+}
+
+/// Google Translate tells Chinese's written forms apart by region; a Wiktionary has no region.
+#[test]
+fn chinese_is_asked_for_by_its_region_to_translate_into() {
+    let cases = [
+        ("zh_TW.UTF-8", "zh", "zh-TW"),
+        ("zh_HK", "zh", "zh-TW"),
+        ("zh_MO", "zh", "zh-TW"),
+        ("zh_CN.UTF-8", "zh", "zh-CN"),
+        ("zh_SG", "zh", "zh-CN"),
+        ("zh", "zh", "zh"),
+        ("pt_BR.UTF-8", "pt", "pt"),
+        ("pl_PL.UTF-8", "pl", "pl"),
+    ];
+
+    for (locale, code, translate) in cases {
+        let language = language(locale);
+
+        assert_eq!(
+            (language.code.as_str(), language.translate.as_str()),
+            (code, translate),
+            "{locale:?}"
+        );
+    }
+}
+
+#[test]
+fn translate_and_define_each_ask_for_the_language_as_their_site_names_it() {
+    let config = Config::read(&Table::new(), &language("zh_TW.UTF-8"));
+
+    assert_eq!(
+        config.translate,
+        "https://translate.google.com/?sl=auto&tl=zh-TW&text={query}&op=translate"
+    );
+    assert_eq!(config.define, "https://zh.wiktionary.org/w/index.php?search={query}");
+}
+
+/// `LANGUAGE` is gettext's list of the languages messages are wanted in, ahead of the locale's,
+/// which it overrides unless the locale is `C`.
+#[test]
+fn the_language_is_the_first_in_language_before_the_locales_as_gettext_reads_it() {
+    let cases: [(&[(&str, &str)], &str); 7] = [
+        (&[("LANGUAGE", "de_DE:en"), ("LC_ALL", "pl_PL.UTF-8")], "de"),
+        (&[("LANGUAGE", ":fr:en"), ("LANG", "pl_PL.UTF-8")], "fr"),
+        (&[("LANGUAGE", ""), ("LC_MESSAGES", "pl_PL.UTF-8")], "pl"),
+        (&[("LANGUAGE", "de"), ("LC_ALL", "C")], "en"),
+        (&[("LANGUAGE", "de"), ("LANG", "POSIX")], "en"),
+        (&[("LANGUAGE", "de")], "en"),
+        (&[("LC_ALL", ""), ("LC_MESSAGES", "it_IT"), ("LANG", "pl_PL")], "it"),
+    ];
+
+    for (env, expected) in cases {
+        let language = language_from(|name| {
+            env.iter()
+                .find(|(var, _)| *var == name)
+                .map(|(_, value)| (*value).to_owned())
+        });
+
+        assert_eq!(language.code, expected, "{env:?}");
+    }
+}
+
+#[test]
+fn chinese_from_language_keeps_its_region() {
+    let language = language_from(|name| match name {
+        "LANGUAGE" => Some("zh_TW:zh".to_owned()),
+        "LANG" => Some("en_US.UTF-8".to_owned()),
+        _ => None,
+    });
+
+    assert_eq!(language.translate, "zh-TW");
 }

@@ -43,6 +43,7 @@ fn command(path: &Path, env: &[(&str, &str)]) -> Command {
         .env("PATH", format!("{}:{search}", path.display()))
         .env("KOTODAMA_LAUNCH_PREFIX", "")
         .env_remove("KOTODAMA_LAUNCH_AS_SERVICE")
+        .env_remove("LANGUAGE")
         .envs(env.iter().copied());
     command
 }
@@ -308,7 +309,7 @@ fn the_actions_on_text_open_a_search_a_translation_and_a_definition() {
         translated,
         "https://translate.google.com/?sl=auto&tl=pl&text=%C5%BC%C3%B3%C5%82w&op=translate\n"
     );
-    assert_eq!(defined, "https://en.wiktionary.org/w/index.php?search=serendipity\n");
+    assert_eq!(defined, "https://pl.wiktionary.org/w/index.php?search=serendipity\n");
 }
 
 #[test]
@@ -389,4 +390,21 @@ fn a_template_that_is_no_web_page_is_reported_and_the_default_used() {
         assert!(log.contains(setting), "{setting} in {log:?}");
     }
     assert!(!log.contains("--help"), "{log:?}");
+}
+
+#[test]
+fn the_pages_ask_for_the_first_language_in_language_before_the_locales() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_opener(dir.path());
+    let env = [("LANGUAGE", "zh_TW:zh"), ("LC_ALL", "pl_PL.UTF-8")];
+    let mut web = start_in("", dir.path(), &env);
+
+    let translated = open(&mut web, dir.path(), 1, "translate", plain_row("x"));
+    let defined = open(&mut web, dir.path(), 2, "define", plain_row("x"));
+
+    assert_eq!(
+        translated,
+        "https://translate.google.com/?sl=auto&tl=zh-TW&text=x&op=translate\n"
+    );
+    assert_eq!(defined, "https://zh.wiktionary.org/w/index.php?search=x\n");
 }
