@@ -2,7 +2,7 @@
 //! `wayland-testing`): a seat and ext-data-control, enough for a client to
 //! watch and read the clipboard and the primary selection without the
 //! desktop's compositor. The test sets what each holds, and reads back what
-//! clients did with the offers.
+//! clients did: their connections, the offers, and the selections they set.
 //!
 //! # Owns
 //!
@@ -29,6 +29,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 
+use wayland_protocols::ext::data_control::v1::server::ext_data_control_device_v1;
 use wayland_protocols::ext::data_control::v1::server::ext_data_control_device_v1::ExtDataControlDeviceV1;
 use wayland_protocols::ext::data_control::v1::server::ext_data_control_manager_v1;
 use wayland_protocols::ext::data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1;
@@ -44,6 +45,8 @@ use wayland_server::ListeningSocket;
 use wayland_server::New;
 use wayland_server::Resource;
 use wayland_server::backend::ClientData;
+use wayland_server::backend::ClientId;
+use wayland_server::backend::DisconnectReason;
 use wayland_server::protocol::wl_seat::WlSeat;
 
 use crate::wayland::Display;
@@ -86,12 +89,18 @@ impl Source {
 /// What clients did, as the compositor saw it.
 #[derive(Debug, Default)]
 struct Seen {
+    /// Connections taken, ever.
+    clients: usize,
+    /// Connections that ended, ever.
+    gone: usize,
     /// Data devices bound, ever.
     devices: usize,
     /// The MIME type of each read asked for, in order.
     receives: Vec<String>,
     /// Offers a client destroyed.
     destroyed: usize,
+    /// Times a client set the clipboard.
+    selections: usize,
 }
 
 /// [`Seen`], and a way to wait for a change to it.
@@ -139,8 +148,8 @@ enum Command {
     Primary(Option<Source>),
 }
 
-/// A compositor with a seat and ext-data-control, listening on a socket of
-/// its own until it is dropped.
+/// A compositor with a seat and ext-data-control, or ext-data-control alone,
+/// listening on a socket of its own until it is dropped.
 #[derive(Debug)]
 pub struct Compositor {
     socket: PathBuf,
@@ -157,10 +166,27 @@ impl Compositor {
     /// When the socket or the display can't be made.
     #[must_use]
     pub fn start(socket: PathBuf) -> Self {
+        Compositor::listen(socket, true)
+    }
+
+    /// Listens on `socket` with no seat, so a client that needs one can't
+    /// use the connection it gets.
+    ///
+    /// # Panics
+    ///
+    /// When the socket or the display can't be made.
+    #[must_use]
+    pub fn start_without_seat(socket: PathBuf) -> Self {
+        Compositor::listen(socket, false)
+    }
+
+    fn listen(socket: PathBuf, seat: bool) -> Self {
         let listener = ListeningSocket::bind_absolute(socket.clone()).expect("listen as the faked compositor");
         let display = wayland_server::Display::<State>::new().expect("make the faked compositor's display");
         let handle = display.handle();
-        handle.create_global::<State, WlSeat, ()>(1, ());
+        if seat {
+            handle.create_global::<State, WlSeat, ()>(1, ());
+        }
         handle.create_global::<State, ExtDataControlManagerV1, ()>(1, ());
         let log = Arc::new(Log::default());
         let state = State {
@@ -226,10 +252,38 @@ impl Compositor {
             .wait(&format!("{count} offers destroyed"), |seen| seen.destroyed >= count);
     }
 
+    /// Waits until `count` connections have ended, ever.
+    ///
+    /// # Panics
+    ///
+    /// When they haven't within a few seconds.
+    pub fn wait_for_gone(&self, count: usize) {
+        self.log
+            .wait(&format!("{count} connections end"), |seen| seen.gone >= count);
+    }
+
     /// How many offers clients have destroyed.
     #[must_use]
     pub fn destroyed(&self) -> usize {
         self.log.seen().destroyed
+    }
+
+    /// How many data devices have been bound, ever.
+    #[must_use]
+    pub fn devices(&self) -> usize {
+        self.log.seen().devices
+    }
+
+    /// How many connections it has taken, ever.
+    #[must_use]
+    pub fn clients(&self) -> usize {
+        self.log.seen().clients
+    }
+
+    /// How many times clients set the clipboard.
+    #[must_use]
+    pub fn selections(&self) -> usize {
+        self.log.seen().selections
     }
 
     /// The MIME type of each read clients asked for, in order.
@@ -270,7 +324,13 @@ fn serve(
     let handle = display.handle();
     loop {
         while let Ok(Some(stream)) = listener.accept() {
-            let _ = handle.clone().insert_client(stream, Arc::new(Peer));
+            if handle
+                .clone()
+                .insert_client(stream, Arc::new(Peer(Arc::clone(&state.log))))
+                .is_ok()
+            {
+                state.log.note(|seen| seen.clients += 1);
+            }
         }
         let _ = display.dispatch_clients(&mut state);
         loop {
@@ -370,10 +430,14 @@ fn write(source: &Arc<Source>, fd: OwnedFd) {
     });
 }
 
-/// A client: nothing is kept of it.
-struct Peer;
+/// A client, whose end is noted in the log.
+struct Peer(Arc<Log>);
 
-impl ClientData for Peer {}
+impl ClientData for Peer {
+    fn disconnected(&self, _: ClientId, _: DisconnectReason) {
+        self.0.note(|seen| seen.gone += 1);
+    }
+}
 
 impl GlobalDispatch<WlSeat, ()> for State {
     fn bind(_: &mut Self, _: &DisplayHandle, _: &Client, seat: New<WlSeat>, (): &(), init: &mut DataInit<'_, Self>) {
@@ -437,14 +501,17 @@ impl Dispatch<ExtDataControlManagerV1, ()> for State {
 
 impl Dispatch<ExtDataControlDeviceV1, ()> for State {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
         _: &ExtDataControlDeviceV1,
-        _: wayland_protocols::ext::data_control::v1::server::ext_data_control_device_v1::Request,
+        request: ext_data_control_device_v1::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let ext_data_control_device_v1::Request::SetSelection { .. } = request {
+            state.log.note(|seen| seen.selections += 1);
+        }
     }
 }
 

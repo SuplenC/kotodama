@@ -45,16 +45,21 @@ mod primary_selection {
 
     use kotodama_extension::testing::compositor::Compositor;
     use kotodama_extension::testing::compositor::Source;
+    use kotodama_extension::wayland::Display;
+    use kotodama_protocol::Clipboard;
     use tempfile::TempDir;
 
     use super::super::Wayland;
     use crate::daemon::Desktop;
     use crate::daemon::Event;
+    use crate::daemon::Output;
     use crate::selected_text::Changes;
     use crate::selected_text::MAX_BYTES;
     use crate::selected_text::WAIT;
 
     const PATIENCE: Duration = Duration::from_secs(5);
+    /// How long a test gives the desktop thread to do what it must not.
+    const A_WHILE: Duration = Duration::from_millis(500);
     const TEXT: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 
     struct Desk {
@@ -240,5 +245,68 @@ mod primary_selection {
 
         assert_eq!(desk.changes.last(), None);
         assert_eq!(desk.read(1).0, None);
+    }
+
+    #[test]
+    fn a_paste_with_no_virtual_keyboard_leaves_the_clipboard_and_the_connection_alone() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.wayland.output(Output::Paste(Clipboard::Text("pasted".into())));
+        let (text, _) = desk.read(1);
+
+        assert_eq!(desk.compositor.selections(), 0);
+        assert_eq!(text.as_deref(), Some("hello"));
+        assert_eq!(desk.compositor.clients(), 1);
+    }
+
+    #[test]
+    fn a_compositor_the_thread_cant_use_is_tried_again_after_a_while() {
+        let dir = tempfile::tempdir().unwrap();
+        let compositor = Compositor::start_without_seat(dir.path().join("wayland-test"));
+        let (events, _answers) = mpsc::channel();
+        let mut wayland = Wayland::on(compositor.display(), events);
+
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        std::thread::sleep(A_WHILE);
+
+        let tries = compositor.clients();
+        assert!((1..10).contains(&tries), "{tries} connections");
+    }
+
+    #[test]
+    fn dropping_the_desktop_ends_its_thread_and_its_connection() {
+        let Desk {
+            _dir,
+            compositor,
+            wayland,
+            ..
+        } = watching(None);
+
+        drop(wayland);
+
+        compositor.wait_for_gone(1);
+    }
+
+    #[test]
+    fn a_wait_for_the_compositor_given_up_never_connects() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let (events, answers) = mpsc::channel();
+        let mut wayland = Wayland::on(Display::new(Some(socket.clone().into_os_string()), None), events);
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // The thread starts waiting on its next turn, which the second read
+        // is handled on.
+        for id in 1..=2 {
+            wayland.read_selection(id, Instant::now() + WAIT);
+            answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        }
+        wayland.watch_selection(None);
+
+        let compositor = Compositor::start(socket);
+        std::thread::sleep(A_WHILE);
+
+        assert_eq!(compositor.devices(), 0);
     }
 }
