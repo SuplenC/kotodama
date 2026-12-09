@@ -33,7 +33,11 @@ use crate::item::ItemOwned;
 #[serde(rename_all = "snake_case")]
 pub enum FromFrontEnd {
     /// The search text changed. The Daemon answers with [`ToFrontEnd::Results`],
-    /// and again whenever late Results arrive.
+    /// and again whenever late Results arrive. A menu sends its first as it
+    /// connects, with whatever is typed, nothing included: a Front end is a
+    /// menu, which [`FromFrontEnd::Open`] and [`FromFrontEnd::Toggle`] reach,
+    /// once it has searched, so a command that only reads what the Daemon
+    /// reports, as `kotodama check`, never is one.
     Query { text: String },
     /// Which Results are on screen: `rows` of them, from the one at `top`. Once
     /// the selection has moved, or 150 ms after the query changed, Late Results go

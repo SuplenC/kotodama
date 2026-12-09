@@ -71,7 +71,10 @@ const SECTIONS: [(&str, &str, &str); 11] = [
     (
         "FromFrontEnd",
         "From a Front end to the Daemon",
-        "Extensions never see these; they are here for whoever writes a Front end.",
+        "Extensions never see these; they are here for whoever writes a Front end. A menu sends its first \
+         `query` as it connects, with whatever is typed, nothing included: a Front end is a menu, which \
+         `open` and `toggle` reach, once it has searched, so a command that only reads what the Daemon \
+         reports, as `kotodama check`, never is one.",
     ),
     (
         "ToFrontEnd",
