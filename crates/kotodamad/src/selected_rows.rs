@@ -359,19 +359,12 @@ impl Plain {
             .chain(offered)
             .filter(|(_, action)| !action.keywords.is_empty())
             .map(|(extension, action)| {
-                let haystack = Haystack::new(&Item {
-                    id: action.id.clone(),
-                    title: String::new(),
-                    keywords: action.keywords.clone(),
-                    actions: Vec::new(),
-                    ..self.item.clone()
-                });
                 (
                     ActionRef {
                         extension,
                         id: action.id,
                     },
-                    haystack,
+                    keywords_haystack(action.keywords),
                 )
             })
             .collect();
@@ -387,6 +380,26 @@ impl Plain {
     pub fn actions(&self) -> impl Iterator<Item = (&ActionRef, &Haystack)> {
         self.actions.iter().map(|(action, haystack)| (action, haystack))
     }
+}
+
+/// What the search matches an Action of the plain row by: its keywords
+/// alone, without a copy of the row's Item and the text it carries.
+fn keywords_haystack(keywords: Vec<String>) -> Haystack {
+    Haystack::new(&Item {
+        id: String::new(),
+        kind: ItemKind::Text { text: String::new() },
+        title: String::new(),
+        subtitle: None,
+        icon: None,
+        names: Vec::new(),
+        identity: None,
+        keywords,
+        hidden: false,
+        app_only: false,
+        weak_keywords: Vec::new(),
+        yields: false,
+        actions: Vec::new(),
+    })
 }
 
 /// `text` cut to at most `bytes`, on a character boundary.
