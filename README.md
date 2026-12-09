@@ -498,9 +498,11 @@ Highlight text in another window and open the menu, and it reads three sorts of 
 |---|---|---|---|
 | an address, as above, such as `example.com` | Open example.com | `https://example.com` | `https://example.com` |
 | an email address, such as `me@example.com` or `mailto:me@example.com` | Email me@example.com | `mailto:me@example.com` | `me@example.com` |
-| a path that exists, from `/` or `~/`, such as `~/notes.md` | Open ~/notes.md | the file or folder | `/home/you/notes.md` |
+| a path to a folder or a regular file, from `/` or `~/`, such as `~/notes.md` | Open ~/notes.md | the file or folder | `/home/you/notes.md` |
 
-Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it, and a path costs one `stat`. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: Search the web, with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; Translate; and Define. Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
+A path is read only when Enter can't run anything: a device, a socket or a pipe gets no Reading, and neither does a `.desktop` file (by its name or its link's target's) or a file with an execute bit, since a desktop's opener may run a launcher or a program rather than show it. A link is read as what it points to, under its own name.
+
+Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it, and a path costs a `stat` or two. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: Search the web, with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; Translate; and Define. Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
 
 ```toml
 [extensions.web-search]

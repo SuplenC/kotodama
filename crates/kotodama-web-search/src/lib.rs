@@ -24,6 +24,7 @@
 
 use std::env;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -392,10 +393,11 @@ const PATH: Sort = Sort {
 };
 
 /// The Reading of the Selected text `text`, if it is one address ([`address`]), one email
-/// address, or one path that exists, absolute or in `home` after `~/`. Each opens on Enter; its
-/// subtitle is what opens.
+/// address, or one path, absolute or in `home` after `~/`, to a folder or to a regular file that
+/// opening can't run: one with no execute bit that is no `.desktop` file. Each opens on Enter;
+/// its subtitle is what opens.
 ///
-/// A path costs one `stat`, and nothing else touches the disk or the network.
+/// A path costs a `stat` or two, and nothing else touches the disk or the network.
 pub fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
     let text = text.trim();
     if let Some(url) = address(text) {
@@ -417,13 +419,36 @@ pub fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
     }
     let path = path(text, home)?;
     let shown = path.to_str()?.to_owned();
-    // One `stat`, following a link as the opener does.
-    let kind = if fs::metadata(&path).ok()?.is_dir() {
+    // A `stat` that follows a link, as the opener does.
+    let metadata = fs::metadata(&path).ok()?;
+    let kind = if metadata.is_dir() {
         ItemKind::Folder { path }
-    } else {
+    } else if metadata.is_file() && !may_run(&path, &metadata) {
         ItemKind::File { path }
+    } else {
+        return None;
     };
     Some(read_as(&PATH, kind, format!("Open {text}"), shown))
+}
+
+/// Whether opening the regular file at `path` may run something rather than show it: it has an
+/// execute bit, which a file manager's opener may take as leave to run it, or it is a `.desktop`
+/// file, by its own name or its link's target's, which KDE's opener runs as the launcher it is.
+/// It is a `.desktop` file, too, when it can't be told.
+fn may_run(path: &Path, metadata: &fs::Metadata) -> bool {
+    if metadata.permissions().mode() & 0o111 != 0 || is_desktop_file(path) {
+        return true;
+    }
+    match fs::symlink_metadata(path) {
+        Ok(link) if link.is_symlink() => fs::canonicalize(path).map_or(true, |target| is_desktop_file(&target)),
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
+fn is_desktop_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("desktop"))
 }
 
 fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Reading {
@@ -448,7 +473,8 @@ fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Read
 }
 
 /// The email address `text` is, without a `mailto:` before it: a local part of ASCII letters,
-/// digits, `.`, `_`, `+` and `-`, neither starting nor ending with a dot, then a domain name whose
+/// digits, `.`, `_`, `+` and `-`, neither starting nor ending with a dot nor with two in a row,
+/// then a domain name whose
 /// top-level domain is two letters or more. Its characters need no encoding after `mailto:`.
 fn email(text: &str) -> Option<&str> {
     let address = match text.get(..MAILTO.len()) {
@@ -459,6 +485,7 @@ fn email(text: &str) -> Option<&str> {
     let local_ok = !local.is_empty()
         && !local.starts_with('.')
         && !local.ends_with('.')
+        && !local.contains("..")
         && local
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
