@@ -73,6 +73,7 @@ mod tests {
     use std::os::unix::net::UnixStream;
 
     use kotodama_protocol::Hello;
+    use kotodama_protocol::SelectedTextReaders;
     use kotodama_protocol::WireFormat;
 
     use super::*;
@@ -84,9 +85,20 @@ mod tests {
         }
     }
 
-    fn printed(problems: &[Problem]) -> String {
+    fn readers(sent_to: &[&str], refused: &[&str]) -> Option<SelectedTextReaders> {
+        Some(SelectedTextReaders {
+            sent_to: sent_to.iter().map(|&name| name.into()).collect(),
+            refused: refused.iter().map(|&name| name.into()).collect(),
+        })
+    }
+
+    fn printed(problems: &[Problem], selected_text: Option<SelectedTextReaders>) -> String {
+        let status = Status {
+            problems: problems.to_vec(),
+            selected_text,
+        };
         let mut out = Vec::new();
-        print(problems, &mut out).unwrap();
+        print(&status, &mut out).unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -98,19 +110,50 @@ mod tests {
         ];
 
         assert_eq!(
-            printed(&problems),
-            "history.half_life_days: should be a number of days above 0\n\
+            printed(&problems, None),
+            "Selected text: off\n\
+             history.half_life_days: should be a number of days above 0\n\
              extension calculator: stopped (exit status: 1); restarting\n"
         );
     }
 
     #[test]
     fn no_problems_says_so() {
-        assert_eq!(printed(&[]), "No problems.\n");
+        assert_eq!(printed(&[], None), "Selected text: off\nNo problems.\n");
     }
 
     #[test]
-    fn the_problems_are_those_of_the_first_status() {
+    fn who_gets_the_selected_text_and_who_is_refused_it_come_first() {
+        let problems = [problem("keyword `gh`", "two things ask for it")];
+
+        assert_eq!(
+            printed(
+                &problems,
+                readers(&["calculator", "text-tools", "web-search"], &["notes"])
+            ),
+            "Selected text: sent to calculator, text-tools, web-search; refused: notes\n\
+             keyword `gh`: two things ask for it\n"
+        );
+    }
+
+    #[test]
+    fn with_nobody_refused_the_line_names_who_gets_it() {
+        assert_eq!(
+            printed(&[], readers(&["calculator"], &[])),
+            "Selected text: sent to calculator\nNo problems.\n"
+        );
+    }
+
+    #[test]
+    fn with_nobody_getting_it_the_line_says_so() {
+        assert_eq!(
+            printed(&[], readers(&[], &["notes"])),
+            "Selected text: sent to no Extension; refused: notes\nNo problems.\n"
+        );
+    }
+
+    #[test]
+    fn the_status_is_the_first_one() {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let daemon = std::thread::spawn(move || {
             let reader = theirs.try_clone().unwrap();
@@ -122,16 +165,22 @@ mod tests {
                 .send(&ToFrontEnd::Status {
                     down: Vec::new(),
                     problems,
-                    selected_text: None,
+                    selected_text: readers(&["calculator"], &[]),
                 })
                 .unwrap();
         });
         let reader = ours.try_clone().unwrap();
         let mut channel = Channel::handshake(reader, ours, &Hello::new(&WireFormat::ALL)).unwrap();
 
-        let problems = problems(&mut channel).unwrap();
+        let status = status(&mut channel).unwrap();
         daemon.join().unwrap();
 
-        assert_eq!(problems, [problem("keyword `gh`", "two things ask for it")]);
+        assert_eq!(
+            status,
+            Status {
+                problems: vec![problem("keyword `gh`", "two things ask for it")],
+                selected_text: readers(&["calculator"], &[]),
+            }
+        );
     }
 }

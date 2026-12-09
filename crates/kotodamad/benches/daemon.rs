@@ -51,6 +51,9 @@ fn main() {
         .env("XDG_CONFIG_DIRS", path("etc"))
         .env("XDG_DATA_DIRS", path("share"))
         .env("XDG_CACHE_HOME", path("cache"))
+        // The runtime dir holds no compositor, and none is named, so the
+        // desktop thread waits for one without touching the desktop's.
+        .env_remove("WAYLAND_DISPLAY")
         .env("KOTODAMA_BENCH_EXTENSION", "1")
         .env("KOTODAMA_LOG", "warn")
         .stdout(Stdio::null())

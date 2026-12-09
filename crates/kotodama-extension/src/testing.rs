@@ -10,11 +10,15 @@
 //! # Owns
 //!
 //! Spawning an Extension as the Daemon does and reading what it sends;
-//! installing a Manifest; connecting a Front end.
+//! installing a Manifest; connecting a Front end; with feature
+//! `wayland-testing`, a faked compositor ([`compositor`]).
 //!
 //! # Not here
 //!
 //! Starting the Daemon itself, which each test does its own way.
+
+#[cfg(all(feature = "wayland-testing", target_os = "linux"))]
+pub mod compositor;
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;

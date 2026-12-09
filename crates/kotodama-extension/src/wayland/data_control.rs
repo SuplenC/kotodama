@@ -337,3 +337,6 @@ macro_rules! delegate_data_control {
             [$source: $crate::wayland::SourceData] => $crate::wayland::DataControl);
     };
 }
+
+#[cfg(all(test, feature = "wayland-testing"))]
+mod tests;

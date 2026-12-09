@@ -33,3 +33,211 @@ fn the_keymap_names_unicode_keysyms_and_return_for_newline() {
     assert!(xkb.contains("key <K2> {[Return]};"), "{xkb}");
     assert!(xkb.contains("maximum = 11;"), "{xkb}");
 }
+
+/// The desktop thread against a compositor faked in the test's process.
+#[cfg(target_os = "linux")]
+mod primary_selection {
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::sync::mpsc::Receiver;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use kotodama_extension::testing::compositor::Compositor;
+    use kotodama_extension::testing::compositor::Source;
+    use tempfile::TempDir;
+
+    use super::super::Wayland;
+    use crate::daemon::Desktop;
+    use crate::daemon::Event;
+    use crate::selected_text::Changes;
+    use crate::selected_text::MAX_BYTES;
+    use crate::selected_text::WAIT;
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+    const TEXT: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
+
+    struct Desk {
+        _dir: TempDir,
+        compositor: Compositor,
+        wayland: Wayland,
+        events: Receiver<Event>,
+        changes: Arc<Changes>,
+    }
+
+    /// The desktop thread watching the primary selection of a faked
+    /// compositor that holds `standing`, once it has bound data-control.
+    fn watching(standing: Option<Source>) -> Desk {
+        let dir = tempfile::tempdir().unwrap();
+        let compositor = Compositor::start(dir.path().join("wayland-test"));
+        if let Some(source) = standing {
+            compositor.set_primary(source);
+        }
+        let (events_tx, events) = mpsc::channel();
+        let mut wayland = Wayland::on(compositor.display(), events_tx);
+        let changes = Arc::new(Changes::new(Instant::now()));
+        wayland.watch_selection(Some(Arc::clone(&changes)));
+        compositor.wait_for_devices(1);
+        Desk {
+            _dir: dir,
+            compositor,
+            wayland,
+            events,
+            changes,
+        }
+    }
+
+    impl Desk {
+        /// Waits until the desktop thread has noted a change.
+        fn wait_for_change(&self) -> Instant {
+            let until = Instant::now() + PATIENCE;
+            loop {
+                if let Some(at) = self.changes.last() {
+                    return at;
+                }
+                assert!(Instant::now() < until, "no change was noted");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Asks for the text held, and returns the answer and how long it
+        /// took.
+        fn read(&mut self, id: u64) -> (Option<String>, Duration) {
+            let asked = Instant::now();
+            self.wayland.read_selection(id, asked + WAIT);
+            match self.events.recv_timeout(PATIENCE).expect("the desktop thread answers") {
+                Event::SelectedText { id: answered, text } => {
+                    assert_eq!(answered, id);
+                    (text.map(|text| text.as_str().to_owned()), asked.elapsed())
+                }
+                other => panic!("not an answer: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_primary_selection_standing_when_data_control_binds_is_no_change() {
+        let desk = watching(Some(Source::new(TEXT, "hours old")));
+
+        desk.compositor.wait_for_destroyed(1);
+
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_change_is_noted_at_its_last_announcement_and_never_read() {
+        let desk = watching(None);
+
+        desk.compositor.set_primary(Source::new(TEXT, "h"));
+        desk.compositor.set_primary(Source::new(TEXT, "hel"));
+        let last = Instant::now();
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.compositor.wait_for_destroyed(2);
+
+        assert!(desk.wait_for_change() >= last);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_sensitive_offer_or_one_without_text_is_no_selected_text() {
+        let desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.compositor
+            .set_primary(Source::new(&["text/plain", "x-kde-passwordManagerHint"], "hunter2"));
+        desk.compositor.wait_for_destroyed(2);
+        assert_eq!(desk.changes.last(), None);
+
+        desk.compositor.set_primary(Source::new(&["image/png"], "png"));
+        desk.compositor.wait_for_destroyed(3);
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cleared_primary_selection_is_no_selected_text() {
+        let desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.compositor.clear_primary();
+        desk.compositor.wait_for_destroyed(1);
+
+        assert_eq!(desk.changes.last(), None);
+    }
+
+    #[test]
+    fn a_read_gets_the_text_in_the_best_text_type_and_the_offer_stays() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "  475,237 - 331,601\n"));
+        desk.wait_for_change();
+
+        assert_eq!(desk.read(7).0.as_deref(), Some("  475,237 - 331,601\n"));
+        assert_eq!(desk.read(8).0.as_deref(), Some("  475,237 - 331,601\n"));
+        assert_eq!(desk.compositor.receives(), ["text/plain;charset=utf-8"; 2]);
+        assert_eq!(desk.compositor.destroyed(), 0);
+    }
+
+    #[test]
+    fn a_source_slower_than_the_deadline_loses_its_turn() {
+        let mut desk = watching(None);
+        desk.compositor
+            .set_primary(Source::new(TEXT, "slow").after(Duration::from_secs(2)));
+        desk.wait_for_change();
+
+        let (text, took) = desk.read(1);
+
+        assert_eq!(text, None);
+        assert!(took < Duration::from_secs(1), "the read took {took:?}");
+    }
+
+    #[test]
+    fn text_over_64_kib_is_no_selected_text() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES + 1]));
+        desk.wait_for_change();
+        assert_eq!(desk.read(1).0, None);
+
+        desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES]));
+        desk.compositor.wait_for_destroyed(1);
+        assert_eq!(desk.read(2).0.map(|text| text.len()), Some(MAX_BYTES));
+    }
+
+    #[test]
+    fn empty_whitespace_or_text_that_isnt_utf8_is_no_selected_text() {
+        let mut desk = watching(None);
+        for (n, data) in [&b""[..], b" \n\t", b"caf\xe9"].into_iter().enumerate() {
+            desk.compositor.set_primary(Source::new(TEXT, data));
+            desk.compositor.wait_for_destroyed(n);
+            desk.wait_for_change();
+
+            assert_eq!(desk.read(n as u64).0, None);
+        }
+    }
+
+    #[test]
+    fn a_read_with_nothing_held_answers_at_once() {
+        let mut desk = watching(None);
+
+        let (text, took) = desk.read(1);
+
+        assert_eq!(text, None);
+        assert!(took < WAIT, "the read took {took:?}");
+    }
+
+    #[test]
+    fn once_watching_stops_nothing_is_noted_or_held() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.wayland.watch_selection(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello again"));
+        desk.compositor.wait_for_destroyed(2);
+
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.read(1).0, None);
+    }
+}

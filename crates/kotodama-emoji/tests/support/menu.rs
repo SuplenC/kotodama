@@ -42,6 +42,9 @@ impl Menu {
         let dir = tempfile::tempdir().expect("make the Daemon's dir");
         let path = |sub: &str| dir.path().join(sub);
         fs::create_dir_all(path("config")).expect("make the config dir");
+        // The Daemon runs in the test's process, with the desktop's Wayland
+        // in its environment: the Selected text is off, so it never connects.
+        let config = format!("{config}\n[selected_text]\nenabled = false\n");
         fs::write(path("config/config.toml"), config).expect("write the config");
         // The Bundled extension's own Manifest, run from where cargo built it.
         testing::install(

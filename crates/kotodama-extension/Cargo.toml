@@ -19,6 +19,10 @@ testing = []
 # Daemon and the clipboard Extension. Brings in the Wayland crates, on Linux
 # only. Off unless asked for.
 wayland = ["dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr"]
+# A compositor faked in the test's process, which offers the clipboard and the
+# primary selection through ext-data-control (`testing::compositor`). For
+# dev-dependencies only, as `testing` is.
+wayland-testing = ["testing", "wayland", "dep:wayland-server", "wayland-protocols/server"]
 
 [dependencies]
 # The protocol version this crate speaks, raised with it.
@@ -36,9 +40,15 @@ libc = "0.2"
 wayland-client = { version = "0.31.15", optional = true }
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"], optional = true }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"], optional = true }
+wayland-server = { version = "0.31.14", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# The data-control tests run against the faked compositor.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+wayland-protocols = { version = "0.32.13", features = ["client", "server", "staging"] }
+wayland-server = "0.31.14"
 
 # docs.rs documents the optional modules too.
 [package.metadata.docs.rs]
