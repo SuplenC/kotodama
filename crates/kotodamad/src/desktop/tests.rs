@@ -291,6 +291,28 @@ mod primary_selection {
     }
 
     #[test]
+    fn a_client_a_request_set_up_and_lost_is_waited_for_again_without_the_backoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let seatless = Compositor::start_without_seat(socket.clone());
+        let (events, _answers) = mpsc::channel();
+        let mut wayland = Wayland::on(seatless.display(), events);
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // Five connections it couldn't use put the next wait 1.6 s off.
+        seatless.wait_for_gone(5);
+        drop(seatless);
+        let compositor = Compositor::start(socket.clone());
+        wayland.output(Output::Copy(Clipboard::Text("copied".into())));
+        compositor.wait_for_devices(1);
+
+        drop(compositor);
+        let compositor = Compositor::start(socket);
+        std::thread::sleep(A_WHILE);
+
+        assert_eq!(compositor.devices(), 1);
+    }
+
+    #[test]
     fn dropping_the_desktop_ends_its_thread_and_its_connection() {
         let Desk {
             _dir,
