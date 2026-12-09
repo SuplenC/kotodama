@@ -283,16 +283,18 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         self.lead_with_direct_picks(&session, &mut candidates);
 
         let ranked: Vec<Candidate> = answers.into_iter().chain(kept).chain(candidates).collect();
-        let results = ranked
-            .iter()
-            .filter_map(|candidate| {
-                let primary = primary
-                    .as_ref()
-                    .filter(|(source, _)| *source == candidate.source)
-                    .map(|(_, action)| action.as_str());
-                self.row(&session, candidate.source, primary)
-            })
-            .collect();
+        // Room for every row at once: a row is over 400 bytes, and a Vec
+        // grown as it fills can copy the rows made so far each time it
+        // doubles, as much as 6% of the instructions of sending the rows
+        // again (`item_resent`).
+        let mut results = Vec::with_capacity(ranked.len());
+        results.extend(ranked.iter().filter_map(|candidate| {
+            let primary = primary
+                .as_ref()
+                .filter(|(source, _)| *source == candidate.source)
+                .map(|(_, action)| action.as_str());
+            self.row(&session, candidate.source, primary)
+        }));
         let shown = ranked
             .iter()
             .map(|candidate| (candidate.source, candidate.standing == Standing::Answer))
@@ -310,16 +312,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             Some((*source, action.to_owned()))
         });
         let shown = session.shown.clone();
-        let results = shown
-            .iter()
-            .filter_map(|&(source, _)| {
-                let primary = alias_primary
-                    .as_ref()
-                    .filter(|(named, _)| *named == source)
-                    .map(|(_, action)| action.as_str());
-                self.row(session, source, primary)
-            })
-            .collect();
+        // Room for every row at once, as for a search.
+        let mut results = Vec::with_capacity(shown.len());
+        results.extend(shown.iter().filter_map(|&(source, _)| {
+            let primary = alias_primary
+                .as_ref()
+                .filter(|(named, _)| *named == source)
+                .map(|(_, action)| action.as_str());
+            self.row(session, source, primary)
+        }));
         session.send_results(shown, results, app_scope, false);
     }
 
@@ -362,10 +363,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         session.by_verb.clear();
         session.subject = None;
         session.plain_action = None;
-        let results = ranked
-            .iter()
-            .filter_map(|&source| self.row(session, source, None))
-            .collect();
+        // Room for every row at once, as for a search.
+        let mut results = Vec::with_capacity(ranked.len());
+        results.extend(ranked.iter().filter_map(|&source| self.row(session, source, None)));
         let shown = ranked.into_iter().map(|source| (source, false)).collect();
         session.send_results(shown, results, app_scope, fresh);
     }
