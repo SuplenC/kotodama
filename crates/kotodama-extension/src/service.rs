@@ -237,13 +237,12 @@ pub fn start(mut manager: Bus, program: &Program<'_>) -> Result<Running, Error> 
         .transpose()
         .map_err(Error::Failed)?;
     let executable = executable(name, &environment, dir.as_deref())?;
-    let unit = unit_name(
-        &app_name(name, program.app_id),
-        RandomState::new().hash_one(program.argv),
-    );
+    let app = app_name(name, program.app_id);
+    let unit = unit_name(&app, RandomState::new().hash_one(program.argv));
     let added = added_environment(&environment);
     let properties = Properties {
         unit: &unit,
+        description: &app,
         executable: &executable,
         argv: program.argv,
         dir: dir.as_deref(),
@@ -321,6 +320,11 @@ fn added_environment(environment: &[String]) -> Vec<String> {
 /// What a service is made with.
 struct Properties<'a> {
     unit: &'a str,
+    /// What the manager names the service by in the journal as it starts
+    /// and stops: the app alone. The arguments may be a link or a path made
+    /// from what the user typed or highlighted, which the journal on disk
+    /// must not keep.
+    description: &'a str,
     executable: &'a Path,
     argv: &'a [String],
     dir: Option<&'a Path>,
@@ -343,7 +347,7 @@ fn start_transient_unit(properties: &Properties<'_>) -> Call<'static> {
     body.string(properties.unit);
     body.string("fail");
     body.array(8, |m| {
-        m.property("Description", "s", |m| m.string(&properties.argv.join(" ")));
+        m.property("Description", "s", |m| m.string(properties.description));
         m.property("Slice", "s", |m| m.string("app.slice"));
         m.property("CollectMode", "s", |m| m.string("inactive-or-failed"));
         m.property("Type", "s", |m| m.string("exec"));
