@@ -93,7 +93,9 @@ pub enum ToExtension {
     /// The Selected text, as the menu opens: what the user highlighted in
     /// another window. Sent once per opening, only to an Extension whose
     /// Manifest's `[selected_text]` patterns match it. Answer with
-    /// [`FromExtension::Readings`] naming `id`, and keep none of the text.
+    /// [`FromExtension::Readings`] naming `id`, and hold none of the text
+    /// once answered: only what a Reading's Actions need, until one runs,
+    /// the next Selected text comes, or ten minutes pass.
     SelectedText {
         /// Names this opening in the Readings that answer it.
         id: u64,

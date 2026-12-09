@@ -25,7 +25,8 @@ Highlighting text in a window and opening the menu should offer what can be done
 The rule covers the text read as the menu opens: **the Daemon and the Extensions never store it**.
 
 - **It is read only on a plain open that finds a fresh change.** Until then a change of the primary selection is noted by its time alone, and its text is never read.
-- **Nothing keeps it.** Not the History, the Usage log, a cache or a file; the Daemon drops it when the menu it was read for hides, and an Extension keeps none of it once it has answered. The History keeps only the sorts of Readings picked (below).
+- **Nothing keeps it.** Not the History, the Usage log, a cache or a file; the Daemon drops it when the menu it was read for hides. The History keeps only the sorts of Readings picked (below).
+- **An Extension never holds the Selected text itself once it has answered.** An Action may run on a Reading after the answer, so an Extension may hold a Reading's results, what its Actions need, until an Action runs on one of them, the next Selected text arrives, or ten minutes pass, whichever comes first. A Reading whose Item carries its own input in its kind (`text`, `url`, `file`) needs to hold nothing, and that is the better way where it fits.
 - **It never reaches a log.** What carries it prints `<redacted>` in its place when debug-formatted:
   - `ItemKind::Text` its text, and `ToExtension::SelectedText` its text;
   - an `Item` of kind `text` its title and subtitle as well, since they show a line of that text;

@@ -169,7 +169,7 @@ The Daemon refused something the Extension sent, and says why in words for its a
 
 ### `selected_text`
 
-The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns match it. Answer with `readings` naming the same `id`. Keep none of it once answered.
+The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns match it. Answer with `readings` naming the same `id`. Hold none of the text once answered, only what a Reading's Actions need, until one runs, the next `selected_text` comes, or ten minutes pass.
 
 ```json
 {
