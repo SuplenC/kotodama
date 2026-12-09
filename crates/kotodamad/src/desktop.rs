@@ -14,7 +14,11 @@
 //! thread of its own. The compositor is found without `WAYLAND_DISPLAY` too
 //! (`kotodama_extension::wayland::Display`), so a Daemon started before the
 //! compositor's environment reached it still types; a request that finds no
-//! compositor fails, and the next one tries again.
+//! compositor fails, and the next one tries again. A request the compositor
+//! can't serve, such as a paste with no virtual keyboard, fails before it
+//! changes anything and leaves the connection up: only a broken connection
+//! is dropped, since dropping it would empty the clipboard it serves and
+//! lose the primary selection it holds.
 //!
 //! While watched, each change of the primary selection is noted by its time
 //! alone, in `selected_text::Changes`, and its offer is held unread, the one
@@ -485,7 +489,9 @@ mod linux {
                         && let Err(err) = client.output(output, requested, settings)
                     {
                         log::error!("can't type or paste: {err}");
-                        self.client = None;
+                        if let Failed::Lost(_) = err {
+                            self.client = None;
+                        }
                     }
                 }
                 Request::Watch(changes) => {
@@ -561,7 +567,7 @@ mod linux {
         }
 
         /// Does what was asked at `requested`, once the menu had closed.
-        fn output(&mut self, output: Output, requested: Instant, settings: DesktopSettings) -> Result<(), String> {
+        fn output(&mut self, output: Output, requested: Instant, settings: DesktopSettings) -> Result<(), Failed> {
             let wait = Wait {
                 requested,
                 settle: settings.settle,
@@ -575,11 +581,11 @@ mod linux {
             }
         }
 
-        fn keyboard(&self) -> Result<&ZwpVirtualKeyboardV1, String> {
-            self.keyboard.as_ref().map_err(Clone::clone)
+        fn keyboard(&self) -> Result<&ZwpVirtualKeyboardV1, Failed> {
+            self.keyboard.as_ref().map_err(|err| Failed::Refused(err.clone()))
         }
 
-        fn type_text(&mut self, text: &str, wait: Wait) -> Result<(), String> {
+        fn type_text(&mut self, text: &str, wait: Wait) -> Result<(), Failed> {
             let keymap = Keymap::new(text);
             self.upload(&keymap)?;
             wait.settle();
@@ -591,7 +597,9 @@ mod linux {
             self.roundtrip()
         }
 
-        fn paste(&mut self, clipboard: Clipboard, paste: Paste, wait: Wait) -> Result<(), String> {
+        fn paste(&mut self, clipboard: Clipboard, paste: Paste, wait: Wait) -> Result<(), Failed> {
+            // A paste that can't send its keys leaves the clipboard as it was.
+            self.keyboard()?;
             self.copy(clipboard)?;
             let keymap = Keymap::new("v");
             self.upload(&keymap)?;
@@ -609,8 +617,8 @@ mod linux {
 
         /// Puts `clipboard` on the clipboard, and serves it until something
         /// else takes it.
-        fn copy(&mut self, clipboard: Clipboard) -> Result<(), String> {
-            let data_control = self.data.as_ref().map_err(|err| format!("can't copy: {err}"))?;
+        fn copy(&mut self, clipboard: Clipboard) -> Result<(), Failed> {
+            let data_control = (self.data.as_ref()).map_err(|err| Failed::Refused(format!("can't copy: {err}")))?;
             let (mimes, data) = match clipboard {
                 Clipboard::Text(text) => (
                     vec![
@@ -631,20 +639,21 @@ mod linux {
             Ok(())
         }
 
-        fn upload(&mut self, keymap: &Keymap) -> Result<(), String> {
+        fn upload(&mut self, keymap: &Keymap) -> Result<(), Failed> {
+            let keyboard = self.keyboard()?;
             let mut xkb = keymap.to_xkb().into_bytes();
             xkb.push(0);
             let fd = rustix::fs::memfd_create("kotodama-keymap", rustix::fs::MemfdFlags::CLOEXEC)
-                .map_err(|err| err.to_string())?;
+                .map_err(|err| Failed::Refused(format!("no file for the keymap: {err}")))?;
             let mut file = File::from(fd);
-            file.write_all(&xkb).map_err(|err| err.to_string())?;
+            (file.write_all(&xkb)).map_err(|err| Failed::Refused(format!("couldn't write the keymap: {err}")))?;
             // 1 is WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1.
-            self.keyboard()?.keymap(1, file.as_fd(), xkb.len() as u32);
+            keyboard.keymap(1, file.as_fd(), xkb.len() as u32);
             // Let the compositor take the keymap before keys arrive with it.
             self.roundtrip()
         }
 
-        fn tap(&self, code: u32) -> Result<(), String> {
+        fn tap(&self, code: u32) -> Result<(), Failed> {
             let time = self.start.elapsed().as_millis() as u32;
             let keyboard = self.keyboard()?;
             keyboard.key(time, code, KeyState::Pressed.into());
@@ -652,11 +661,11 @@ mod linux {
             Ok(())
         }
 
-        fn roundtrip(&mut self) -> Result<(), String> {
+        fn roundtrip(&mut self) -> Result<(), Failed> {
             self.queue
                 .roundtrip(&mut self.state)
                 .map(drop)
-                .map_err(|err| err.to_string())
+                .map_err(|err| Failed::Lost(err.to_string()))
         }
 
         /// The text of the primary selection held, read until `deadline`;
@@ -683,6 +692,19 @@ mod linux {
                 }
             }
         }
+    }
+
+    /// Why an output didn't go out.
+    #[derive(Debug, thiserror::Error)]
+    enum Failed {
+        /// The compositor can't do it, or something on this side failed: the
+        /// connection stands, with the clipboard it serves and the primary
+        /// selection it holds.
+        #[error("{0}")]
+        Refused(String),
+        /// The connection is gone; the next request connects again.
+        #[error("{0}")]
+        Lost(String),
     }
 
     /// The primary selection as the thread follows it: the newest offer that
