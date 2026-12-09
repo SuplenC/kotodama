@@ -249,6 +249,39 @@ fn the_text_is_dropped_when_the_menu_hides() {
 }
 
 #[test]
+fn the_text_read_for_a_menu_that_never_showed_is_gone_by_the_next_open() {
+    let mut d = desk("");
+    d.open_on("hello", SECOND);
+
+    d.h.advance(31 * SECOND);
+    d.toggle();
+
+    assert_eq!(d.h.daemon.selected_text(), None);
+}
+
+#[test]
+fn a_menu_that_goes_away_before_it_shows_drops_the_text() {
+    let mut d = desk("");
+    d.open_on("hello", SECOND);
+
+    d.h.event(Event::FrontEndDown { front_end: d.menu.id });
+
+    assert_eq!(d.h.daemon.selected_text(), None);
+}
+
+#[test]
+fn the_command_hanging_up_keeps_the_text_for_the_menu() {
+    let mut d = desk("");
+    d.open_on("hello", SECOND);
+
+    d.h.event(Event::FrontEndDown {
+        front_end: d.command.id,
+    });
+
+    assert_eq!(d.h.daemon.selected_text(), Some("hello"));
+}
+
+#[test]
 fn closing_without_running_anything_keeps_it_on_offer_and_reads_it_again() {
     let mut d = desk("");
     d.open_on("hello", SECOND);
