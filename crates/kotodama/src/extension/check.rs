@@ -48,10 +48,12 @@ use kotodama_protocol::Item;
 use kotodama_protocol::LiveResult;
 use kotodama_protocol::Manifest;
 use kotodama_protocol::Outcome;
+use kotodama_protocol::Reading;
 use kotodama_protocol::ToExtension;
 use kotodama_protocol::ViewContent;
 use kotodama_protocol::WireFormat;
 use kotodama_protocol::is_reserved_shortcut;
+use kotodama_protocol::is_valid_name;
 use regex::Regex;
 
 /// The Live query typed when `--query` isn't given: a word any Extension can answer, or not.
@@ -139,6 +141,15 @@ fn manifest(dir: &Path, report: &mut Report<'_>) -> Option<Manifest> {
         if let Err(err) = Regex::new(trigger) {
             report.problem(format!(
                 "the Live query trigger `{trigger}` isn't a regular expression in Rust's `regex` syntax, so the \
+                 Daemon refuses the Manifest:\n{err}"
+            ));
+            fine = false;
+        }
+    }
+    for pattern in manifest.selected_text.iter().flat_map(|selected| &selected.patterns) {
+        if let Err(err) = Regex::new(pattern) {
+            report.problem(format!(
+                "the Selected text pattern `{pattern}` isn't a regular expression in Rust's `regex` syntax, so the \
                  Daemon refuses the Manifest:\n{err}"
             ));
             fine = false;
@@ -331,6 +342,11 @@ impl Seen {
                     "asked for the Action catalog without `action_catalog = true` in the Manifest".to_owned(),
                 ));
             }
+            FromExtension::Readings {
+                selected_text,
+                readings,
+                ..
+            } => findings.extend(unasked_readings(manifest, selected_text, &readings)),
             FromExtension::Status { usable, note } => self.status = Some((usable, note)),
             FromExtension::TargetAction { action, .. } => findings.extend(undeclared_target(manifest, &action)),
             FromExtension::PushView(view)
@@ -339,11 +355,47 @@ impl Seen {
             FromExtension::RequestActionCatalog
             | FromExtension::PopView { .. }
             | FromExtension::JobProgress(_)
-            | FromExtension::WithdrawPick { .. }
-            | FromExtension::Readings { .. } => {}
+            | FromExtension::WithdrawPick { .. } => {}
         }
         findings
     }
+}
+
+/// What the Daemon makes of `readings` for the Selected text `id`: the check
+/// never sends one, so they weren't asked for and are ignored, and what it
+/// would reject of each, were they.
+fn unasked_readings(manifest: &Manifest, id: u64, readings: &[Reading]) -> Vec<Finding> {
+    let unasked = Finding::Problem(format!(
+        "readings for Selected text {id}, which the Daemon didn't send: the Daemon ignores them. Answer a \
+         `selected_text` with its `id`, and send nothing for it after `done`"
+    ));
+    let rejected = readings.iter().flat_map(|reading| reading_findings(manifest, reading));
+    std::iter::once(unasked).chain(rejected).collect()
+}
+
+/// What the Daemon rejects of a Reading, as `kotodamad`'s `selected_rows.rs`
+/// does: a sort that isn't a name, another Extension's kind, a reserved key.
+fn reading_findings(manifest: &Manifest, reading: &Reading) -> Vec<Finding> {
+    let item = &reading.item;
+    let mut findings = Vec::new();
+    if !is_valid_name(&reading.sort) {
+        findings.push(Finding::Rejected(format!(
+            "Reading `{}` has the sort `{}`, which isn't a name: lowercase letters, digits and hyphens",
+            item.id, reading.sort
+        )));
+    }
+    if let Some(owner) = item.kind.extension()
+        && owner != manifest.name
+    {
+        findings.push(Finding::Rejected(format!(
+            "Reading `{}` has another Extension's kind `{}`; name your own kinds `{}.<kind>`",
+            item.id,
+            item.kind.name(),
+            manifest.name
+        )));
+    }
+    findings.extend(reserved_shortcuts(&item.actions));
+    findings
 }
 
 /// A rejection of a `target_action` for `action`, unless the Manifest declares
