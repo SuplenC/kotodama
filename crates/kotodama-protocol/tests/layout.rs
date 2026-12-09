@@ -725,10 +725,16 @@ fn from_extension() -> Vec<FromExtension> {
         },
         FromExtension::Readings {
             selected_text: 6,
-            readings: vec![Reading {
-                item: item(ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap())),
-                sort: "maths".into(),
-            }],
+            readings: vec![
+                Reading {
+                    item: item(ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap())),
+                    sort: "maths".into(),
+                },
+                Reading {
+                    item: item(text()),
+                    sort: "json".into(),
+                },
+            ],
             done: true,
         },
     ]
