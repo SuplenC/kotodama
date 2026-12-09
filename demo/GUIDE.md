@@ -140,7 +140,8 @@ one its Enter.
 
 With nothing highlighted, the Text Tools app (`text`, then Tab) does the same
 for what is typed or pasted in it: `Hello World` gives its uppercase,
-lowercase, title case and counts.
+lowercase and counts, and `aGVsbG8gd29ybGQ=` reads as `hello world` in the
+top row.
 
 ## Clipboard history
 

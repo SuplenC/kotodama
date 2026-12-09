@@ -87,9 +87,11 @@ pub fn readings(text: &str) -> Vec<Reading> {
 }
 
 /// The Results for `query`, typed in the app: what it reads as first, the
-/// first of it the answer, which takes the top row; then its transforms,
-/// each case only when it changes the text; then its counts. None for
-/// nothing but whitespace, or for a text past [`MAX_INPUT`].
+/// first of it the answer, which takes the top row; then the rows every
+/// text has, each case only when it changes the text, and the counts; then
+/// those only some texts have, trimmed and with its lines sorted, so the
+/// rows above keep their places while the user types. None for nothing but
+/// whitespace, or for a text past [`MAX_INPUT`].
 pub fn typed(query: &str) -> Vec<LiveResult> {
     if query.len() > MAX_INPUT || query.trim().is_empty() {
         return Vec::new();
@@ -102,37 +104,52 @@ pub fn typed(query: &str) -> Vec<LiveResult> {
         first.answer = true;
     }
     let head = cut(query, HEAD_BYTES);
-    let mut transforms = Vec::with_capacity(5);
+    let mut rows = Vec::with_capacity(8);
     if !transform::is_upper(query) {
-        transforms.push((Form::Upper, "Uppercase", transform::upper(head)));
+        rows.push(transformed(query, Form::Upper, "Uppercase", &transform::upper(head)));
     }
     if !transform::is_lower(query) {
-        transforms.push((Form::Lower, "Lowercase", transform::lower(head)));
+        rows.push(transformed(query, Form::Lower, "Lowercase", &transform::lower(head)));
     }
     if !transform::is_title(query) {
-        transforms.push((Form::Title, "Title Case", transform::title(head)));
+        rows.push(transformed(query, Form::Title, "Title Case", &transform::title(head)));
     }
-    let trimmed = transform::trim(query);
-    if trimmed.len() != query.len() {
-        transforms.push((Form::Trim, "Trimmed", cut(trimmed, HEAD_BYTES).to_owned()));
+    rows.extend(count_items(query, TYPED));
+    if is_worth_trimming(query) {
+        let trimmed = cut(transform::trim(query), HEAD_BYTES);
+        rows.push(transformed(query, Form::Trim, "Trimmed", trimmed));
     }
     if query.lines().nth(1).is_some() {
-        transforms.push((Form::Sort, "Lines Sorted", lines_head(&transform::sorted_lines(query))));
+        let sorted = lines_head(&transform::sorted_lines(query));
+        rows.push(transformed(query, Form::Sort, "Lines Sorted", &sorted));
     }
-    for (n, (form, subtitle, shown)) in transforms.into_iter().enumerate() {
-        let found = Found {
-            sort: form.name(),
-            text: query.to_owned(),
-            primary: form,
-            other: None,
-            title: preview(&shown),
-            subtitle: subtitle.to_owned(),
-            keywords: &[],
-        };
-        results.push(live(found.item(TYPED), 0.9 - 0.01 * n as f32));
-    }
-    results.extend(count_items(query, TYPED).into_iter().map(|item| live(item, 0.5)));
+    let scores = (0..).map(|n| 0.9 - 0.01 * n as f32);
+    results.extend(rows.into_iter().zip(scores).map(|(item, score)| live(item, score)));
     results
+}
+
+/// The row of `query` in `form`, its title `shown`.
+fn transformed(query: &str, form: Form, subtitle: &str, shown: &str) -> Item {
+    let found = Found {
+        sort: form.name(),
+        text: query.to_owned(),
+        primary: form,
+        other: None,
+        title: preview(shown),
+        subtitle: subtitle.to_owned(),
+        keywords: &[],
+    };
+    found.item(TYPED)
+}
+
+/// Whether trimming `query` is worth a row: it has whitespace around it,
+/// but for the spaces typing leaves after a word on a line of its own,
+/// which would bring the row and take it away again at every word.
+fn is_worth_trimming(query: &str) -> bool {
+    let after = &query[query.trim_end().len()..];
+    query.starts_with(char::is_whitespace)
+        || after.bytes().any(|byte| byte != b' ')
+        || (!after.is_empty() && query.contains('\n'))
 }
 
 /// The counts of `text` as a list View, each count an Item whose Enter
