@@ -2,9 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 use std::thread;
@@ -21,21 +23,47 @@ fn start(config: &str, path: &Path) -> Spawned {
     start_in(config, path, &[])
 }
 
-/// Starts the Extension as [`start`] does, with `env` set too. It starts
-/// what it opens as its own child, never as a service of the session, so
-/// the fake `xdg-open` on `path` is what runs.
+/// Starts the Extension as [`start`] does, with `env` set too.
 fn start_in(config: &str, path: &Path, env: &[(&str, &str)]) -> Spawned {
+    start_with(config, &mut command(path, env))
+}
+
+/// Starts the Extension as [`start`] does, keeping what it logs for [`log`].
+fn start_logged(config: &str, path: &Path) -> Spawned {
+    start_with(config, command(path, &[]).stderr(Stdio::piped()))
+}
+
+/// The Extension's command, with `path` first on its `PATH` and `env` set. It starts what it
+/// opens as its own child, never as a service of the session, so the fake `xdg-open` on `path`
+/// is what runs.
+fn command(path: &Path, env: &[(&str, &str)]) -> Command {
     let search = std::env::var("PATH").unwrap_or_default();
-    let mut web = Spawned::start(
-        Command::new(env!("CARGO_BIN_EXE_kotodama-web-search"))
-            .env("PATH", format!("{}:{search}", path.display()))
-            .env("KOTODAMA_LAUNCH_PREFIX", "")
-            .env_remove("KOTODAMA_LAUNCH_AS_SERVICE")
-            .envs(env.iter().copied()),
-        WAIT,
-    );
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kotodama-web-search"));
+    command
+        .env("PATH", format!("{}:{search}", path.display()))
+        .env("KOTODAMA_LAUNCH_PREFIX", "")
+        .env_remove("KOTODAMA_LAUNCH_AS_SERVICE")
+        .envs(env.iter().copied());
+    command
+}
+
+fn start_with(config: &str, command: &mut Command) -> Spawned {
+    let mut web = Spawned::start(command, WAIT);
     web.send(ToExtension::Config(toml::from_str(config).expect("parse the config")));
     web
+}
+
+/// What the Extension logged, once it has exited.
+fn log(mut web: Spawned) -> String {
+    web.hang_up();
+    let mut stderr = String::new();
+    web.child
+        .stderr
+        .take()
+        .expect("stderr is piped")
+        .read_to_string(&mut stderr)
+        .expect("read the log");
+    stderr
 }
 
 fn ask(web: &mut Spawned, id: u64, query: &str) -> Vec<LiveResult> {
@@ -336,4 +364,29 @@ fn the_manifest_offers_search_translate_and_define_on_text_by_their_keywords() {
         assert!(keywords.iter().any(|keyword| keyword == id), "{id}: {keywords:?}");
     }
     assert!(manifest.selected_text.is_some());
+}
+
+#[test]
+fn a_template_that_is_no_web_page_is_reported_and_the_default_used() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_opener(dir.path());
+    let config = r#"
+        translate = "{query}"
+        define = "file:///tmp/{query}"
+        engines = [{ name = "Local", url = "{query}" }]
+    "#;
+    let mut web = start_logged(config, dir.path());
+
+    let translated = open(&mut web, dir.path(), 1, "translate", plain_row("--help"));
+    let defined = open(&mut web, dir.path(), 2, "define", plain_row("--help"));
+    let searched = open(&mut web, dir.path(), 3, "search", plain_row("--help"));
+    let log = log(web);
+
+    assert!(translated.starts_with("https://translate.google.com/"), "{translated}");
+    assert!(defined.starts_with("https://"), "{defined}");
+    assert_eq!(searched, "https://duckduckgo.com/?q=--help\n");
+    for setting in ["`translate`", "`define`", "engines[0]"] {
+        assert!(log.contains(setting), "{setting} in {log:?}");
+    }
+    assert!(!log.contains("--help"), "{log:?}");
 }

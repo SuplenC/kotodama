@@ -766,6 +766,37 @@ fn a_template_without_its_query_or_of_another_type_keeps_the_default() {
     assert_eq!(config.define, DEFAULT_DEFINE.replace(LANGUAGE, "en"));
 }
 
+/// The opener takes what it is given as a URL, a file or an option: `{query}` alone opens
+/// `xdg-open --help` for the text `--help`.
+#[test]
+fn a_template_that_is_no_web_page_keeps_the_default() {
+    let config = Config::read(
+        &table(
+            r#"
+            translate = "{query}"
+            define = "file:///tmp/{query}"
+            engines = [
+                { name = "Local", url = "{query}" },
+                { name = "Script", url = "javascript:alert({query})" },
+                { name = "Kagi", url = "HTTPS://kagi.com/search?q={query}" },
+            ]
+            "#,
+        ),
+        "en",
+    );
+
+    assert_eq!(config.translate, DEFAULT_TRANSLATE.replace(LANGUAGE, "en"));
+    assert_eq!(config.define, DEFAULT_DEFINE.replace(LANGUAGE, "en"));
+    assert_eq!(
+        config.engines,
+        [Engine::new("Kagi", "HTTPS://kagi.com/search?q={query}")]
+    );
+    assert_eq!(
+        opened(run(TRANSLATE, &text("--help"), &config)),
+        "https://translate.google.com/?sl=auto&tl=en&text=--help&op=translate"
+    );
+}
+
 #[test]
 fn the_language_is_the_locales_and_english_without_one() {
     let cases = [
