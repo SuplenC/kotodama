@@ -1692,7 +1692,7 @@ Extensions never see these either.
 
 ### `results`
 
-The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action. `selected_text` marks a row of the Selected text, a Reading or the Daemon's row for the text, which `run_action` names back with it. Such a row's title, subtitle and the link, path or text of its kind are cut to their first kilobyte, and it carries no names or keywords.
+The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action. `selected_text` marks a row of the Selected text, a Reading or the Daemon's row for the text, which `run_action` names back with it; its title, subtitle and the link, path or text of its kind are cut to a kilobyte, with no names or keywords.
 
 ```json
 {
