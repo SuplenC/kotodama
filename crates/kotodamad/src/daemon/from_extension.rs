@@ -51,11 +51,12 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     pub(super) fn extension_message(&mut self, id: ExtensionId, mut message: FromExtension, now: Instant) {
         let name = self.extensions[id.0].name().to_owned();
         // Readings no open waits for are dropped before anything in them is
-        // looked at, so the Extension is told nothing of them.
+        // looked at: the Extension is told nothing of them, and the log names
+        // the Extension alone.
         if let FromExtension::Readings { selected_text, .. } = message
             && !self.readings.expects(id, selected_text)
         {
-            log::debug!("{name}: dropping Readings for an opening that is over");
+            log::debug!("{name}: dropping Readings no opening waits for");
             return;
         }
         for released in reserved::release_message(&mut message) {
