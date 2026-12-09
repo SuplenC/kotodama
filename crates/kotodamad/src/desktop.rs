@@ -540,7 +540,7 @@ mod linux {
         }
 
         /// Takes `client` as the connection, however it was made: a wait under
-        /// way is no longer needed, and the next one, once it is lost, starts
+        /// way is given up, and the next one, once the client is lost, starts
         /// at once.
         fn set_up(&mut self, client: Client) {
             self.client = Some(client);
