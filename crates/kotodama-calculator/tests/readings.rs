@@ -296,6 +296,17 @@ fn a_tab_separated_row_of_amounts_is_a_list_and_not_a_card_number() {
 }
 
 #[test]
+fn a_column_whose_first_number_carries_a_plus_is_a_list_and_not_a_phone_number() {
+    for (text, sum) in [("+100\n200\n300", "600"), ("+48\r\n123\r\n456\r\n789", "1416")] {
+        assert_eq!(
+            read(text).map(|reading| reading.title).as_deref(),
+            Some(sum),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn an_expression_over_a_thousand_bytes_reads_as_nothing() {
     let longest = format!("1 +{}1", " ".repeat(996));
     let longer = format!("1 +{}1", " ".repeat(997));
