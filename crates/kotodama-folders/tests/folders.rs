@@ -853,7 +853,14 @@ fn text_that_is_no_git_reference_is_answered_with_no_reading() {
     let (mut folders, _out) = with_opener(home);
     folders.added();
 
-    for (id, text) in [(1, "1234567"), (2, "deadbeef"), (3, "#0"), (4, "see #12"), (5, "hello")] {
+    for (id, text) in [
+        (1, "1234567"),
+        (2, "deadbeef"),
+        (3, "#0"),
+        (4, "see #12"),
+        (5, "hello"),
+        (6, "1e10000"),
+    ] {
         assert!(readings(&mut folders, id, text).is_empty(), "{text:?}");
     }
 }

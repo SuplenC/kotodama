@@ -289,6 +289,19 @@ fn numbers_words_and_hex_of_the_wrong_length_or_case_are_no_commit() {
 }
 
 #[test]
+fn a_number_written_with_an_exponent_is_no_commit() {
+    for text in ["1e10000", "1234e56", "0e123456", "12345678901234567890e1234567890"] {
+        is_none(text);
+    }
+    for sha in ["1e1e100", "e123456", "1234567e", "1234e5a", "12f4e56"] {
+        assert!(
+            matches!(read(sha, &[]), Some(Reference::Commit(_))),
+            "{sha} is no commit"
+        );
+    }
+}
+
+#[test]
 fn prose_around_a_reference_is_none() {
     for text in [
         "see SuplenC/kotodama#42 for details",
