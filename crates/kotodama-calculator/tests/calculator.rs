@@ -402,7 +402,10 @@ fn an_action_runs_on_the_readings_of_the_latest_opening_only_and_only_once() {
 
     assert!(matches!(calc.run_reading(&old, "copy"), Outcome::Failed { .. }));
     let new = calc.read(3, "2 + 2").remove(0).item.id;
-    assert_eq!(calc.run_reading(&new, "copy"), Outcome::Copy(Clipboard::Text("4".into())));
+    assert_eq!(
+        calc.run_reading(&new, "copy"),
+        Outcome::Copy(Clipboard::Text("4".into()))
+    );
     assert!(matches!(calc.run_reading(&new, "copy"), Outcome::Failed { .. }));
 }
 

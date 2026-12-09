@@ -101,6 +101,10 @@ Expression and Answer".
   last easter`, `days until friday`.
 - Time zones: `5pm PT in Warsaw`, `now in Tokyo`, `what time is it in Tokyo`.
 - Anything after `=` that evaluates: `= pi`.
+- Highlighted text: highlight `+475,237 -331,601`, `12 30 45` or
+  `1700000000` in another window, then open the menu. The first row is the
+  result, the sum (with the count, average, min and max under it) or the
+  date; Enter copies it, and Ctrl+K offers "Paste Result".
 
 A number alone (`42`) or words get no answer, so they never push other
 Results down. In the calculator's app (`calc`, then Tab) everything typed is

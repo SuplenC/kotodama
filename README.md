@@ -429,6 +429,17 @@ Arithmetic, units and currency come from [fend](https://github.com/printfn/fend)
 
 Decimals are written as the locale writes them (`LC_ALL`, `LC_NUMERIC` or `LANG`): in `de_DE` or `pl_PL`, `3,5 * 2` is `7`, `10 / 4` is `2,5`, and `1.000` is a thousand. The other separator only groups thousands, and only in groups of three: in an English locale `1,000 + 1` is `1001`, while `3,5 * 2` gets no answer rather than a wrong one, as does `3.5 * 2` where decimals take a comma. `decimal_separator` overrides the locale.
 
+Highlight text in another window and open the menu, and the calculator reads it as one Reading of the Selected text (see `docs/extensions.md`), in the menu's first rows:
+
+| Highlighted | Title | Under it |
+| --- | --- | --- |
+| `+475,237 -331,601`, `2 * (3 + 4)`, `5 km in mi` | `143,636`, `14`, `3.1068559612 mi` | what it was read from: `475,237 − 331,601` |
+| a list of numbers: `12 30 45`, `12, 30, 45`, a column copied from a table | the sum, `87` | `3 numbers · average 29 · min 12 · max 45` |
+| `today + 3 weeks`, `3 weeks ago`, `5pm PT in Warsaw` | `Tuesday, 10 November 2026` | what it was read from |
+| a unix timestamp, `1700000000` or `1700000000123` | `23:13:20 CET, Tuesday 14 November 2023`, where you are | `1700000000 · unix time in seconds` |
+
+Enter copies the result and the menu closes; "Paste Result" pastes it into the window you came from, over the highlight where that window allows it. On a list, the Action panel also copies the count, the average, the minimum and the maximum. A list is two numbers or more, separated by spaces, tabs, new lines or a comma and a space; a list of signed numbers on one line, such as `+475,237 -331,601`, is the sum it reads as, shown as that sum. A result is shown with thousands separators when the text has them, and copied without; numbers are read with the decimal separator above. A timestamp has ten digits (seconds) or thirteen (milliseconds), and falls between 2001 and 2099. Only text that is all one of these is sent to the calculator, never prose, and text that reads as none of them gets no row: a number alone, or numbers joined by the same `-`, `/` or `.`, such as `2026-12-09`, a phone number or a version. An expression read this way is cut off after 10 ms, so that its result is in the menu's first frame. The calculator keeps none of the text: only the results the Actions copy, until one runs or the menu opens on other text.
+
 Exchange rates are the European Central Bank's, from [frankfurter.app](https://frankfurter.app). Nothing is fetched until the first currency query. Then the rates are fetched with `curl` and cached in `$XDG_CACHE_HOME/kotodama/calculator/rates.json`, and fetched again only once that is more than a day old; the query is answered as soon as they arrive. A failed fetch is tried again after 10 minutes.
 
 ```toml

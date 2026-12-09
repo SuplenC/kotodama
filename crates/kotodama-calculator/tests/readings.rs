@@ -37,9 +37,10 @@ fn read_with_comma(text: &str) -> Option<Reading> {
     read_with(&mut calculator, text)
 }
 
-/// The title, subtitle and sort of what `text` reads as.
-fn shown(reading: Option<Reading>) -> Option<(String, String, &'static str)> {
-    reading.map(|reading| (reading.title, reading.subtitle, reading.sort))
+/// The title, subtitle and sort of a Reading, which must be there.
+fn shown(reading: Option<Reading>) -> (String, String, &'static str) {
+    let reading = reading.expect("the text reads as something");
+    (reading.title, reading.subtitle, reading.sort)
 }
 
 /// What each of the list's Actions past Copy and Paste copies.
@@ -51,8 +52,8 @@ fn more(reading: &Reading) -> Vec<(&'static str, &str)> {
         .collect()
 }
 
-fn owned(title: &str, subtitle: &str, sort: &'static str) -> Option<(String, String, &'static str)> {
-    Some((title.to_owned(), subtitle.to_owned(), sort))
+fn owned(title: &str, subtitle: &str, sort: &'static str) -> (String, String, &'static str) {
+    (title.to_owned(), subtitle.to_owned(), sort)
 }
 
 #[test]
@@ -162,8 +163,14 @@ fn with_a_decimal_comma_a_list_reads_and_writes_decimals_with_a_comma() {
     assert_eq!(reading.title, "3.234,5");
     assert_eq!(reading.result, "3234,5");
 
-    assert_eq!(read_with_comma("1,5 2,5").map(|reading| reading.title).as_deref(), Some("4"));
-    assert!(read("1,5 2,5").is_none(), "a decimal comma where a dot is the separator");
+    assert_eq!(
+        read_with_comma("1,5 2,5").map(|reading| reading.title).as_deref(),
+        Some("4")
+    );
+    assert!(
+        read("1,5 2,5").is_none(),
+        "a decimal comma where a dot is the separator"
+    );
 }
 
 #[test]
@@ -271,12 +278,16 @@ fn an_expression_that_runs_long_is_given_up_well_inside_the_menus_wait() {
 
 #[test]
 fn a_long_column_of_numbers_is_summed() {
-    let column: String = (1..=10_000).map(|n| format!("{n}\n")).collect();
+    let column = (1..=10_000).map(|n| n.to_string()).collect::<Vec<_>>().join("\n");
 
     let reading = read(&column).unwrap();
 
     assert_eq!(reading.title, "50005000");
-    assert!(reading.subtitle.starts_with("10000 numbers · average 5000.5 · min 1 · max 10000"));
+    assert!(
+        reading
+            .subtitle
+            .starts_with("10000 numbers · average 5000.5 · min 1 · max 10000")
+    );
 }
 
 #[test]
