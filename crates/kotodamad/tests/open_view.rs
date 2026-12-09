@@ -126,6 +126,48 @@ fn the_menu_opens_once_the_view_the_items_primary_action_pushes_is_there() {
     );
 }
 
+// A menu that has just started: connected, its first query yet to arrive.
+#[test]
+fn a_menu_that_has_yet_to_search_gets_the_view_once_it_does() {
+    let mut h = Harness::new(vec![plain("git")]);
+    let git = h.up(0);
+    h.add(&git, vec![branches_item()]);
+    h.advance(Duration::from_secs(10));
+    let menu = h.front_end();
+    let command = h.front_end();
+    git.drain();
+    menu.drain();
+    command.drain();
+
+    open_on(&mut h, &command, "git/branches");
+    h.advance(Duration::from_secs(1));
+    assert_eq!(git.drain(), [], "no menu to open yet");
+    assert_eq!(sent(&command), [], "it waits for a menu");
+
+    h.query(&menu, "");
+    let invocation = ran(&git, "list", "branches");
+    h.send(&git, FromExtension::PushView(branches_view()));
+    done(&mut h, &git, invocation, Outcome::KeepOpen);
+    assert_eq!(
+        sent(&menu),
+        [
+            ToFrontEnd::PushView {
+                extension: "git".into(),
+                view: branches_view(),
+                contributed: BTreeMap::new(),
+            },
+            opened("git/branches"),
+        ]
+    );
+    let answered = sent(&command);
+    assert!(answered.contains(&ToFrontEnd::Reached { menus: 1 }), "{answered:?}");
+    assert!(
+        !answered
+            .iter()
+            .any(|message| matches!(message, ToFrontEnd::Open { .. }))
+    );
+}
+
 fn failed(message: &str) -> ToFrontEnd {
     ToFrontEnd::ActionFailed {
         message: message.into(),
