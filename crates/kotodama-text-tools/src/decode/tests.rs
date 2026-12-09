@@ -44,6 +44,77 @@ fn a_word_is_not_taken_for_base64() {
 }
 
 #[test]
+fn textbook_padded_base64_reads() {
+    assert_eq!(base64("aGVsbG8=").as_deref(), Some("hello"));
+    assert_eq!(base64("aGVsbA==").as_deref(), Some("hell"));
+}
+
+#[test]
+fn base64_of_text_in_any_script_reads() {
+    for (encoded, text) in [
+        ("5pel5pys6Kqe44Gu44OG44Kt44K544OI", "日本語のテキスト"),
+        ("zpXOu867zrfOvc65zrrOrCBhbmQgRW5nbGlzaA==", "Ελληνικά and English"),
+        ("16nXnNeV150g16LXldec150=", "שלום עולם"),
+        ("0J/RgNC40LLQtdGCLCDQvNC40YA=", "Привет, мир"),
+        ("2YXYsdit2KjYpyDYqNin2YTYudin2YTZhQ==", "مرحبا بالعالم"),
+        ("5Lit5paHIHRleHQgb2s=", "中文 text ok"),
+        ("7ZWc6rWt7Ja0IO2FjeyKpO2KuA==", "한국어 텍스트"),
+        ("8J+RjSBvaw0KbmV4dAlsaW5l", "👍 ok\r\nnext\tline"),
+        ("ZcyBY29sZQ==", "e\u{301}cole"),
+        ("YStiPWM7IDEwMCU=", "a+b=c; 100%"),
+    ] {
+        assert_eq!(base64(encoded).as_deref(), Some(text), "{encoded}");
+    }
+}
+
+#[test]
+fn ordinary_strings_are_not_taken_for_base64() {
+    for text in [
+        // Numbers: digits alone are never Base64.
+        "12345678",
+        "34406620",
+        "47243612",
+        "1234567890123456",
+        // Hashes: hex digits alone are never Base64.
+        "3e6c08fa",
+        "d92a4aa2",
+        "DEADBEEF",
+        "d41d8cd98f00b204e9800998ecf8427e",
+        "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        // Identifiers.
+        "x86_64",
+        "node_modules",
+        "utf8mb4_general_ci",
+        "ListTmp2",
+        "UserTmp2",
+        "ItemImg2",
+        "ListIndex64",
+        "WinWindow64",
+        // Words with digits.
+        "Keylog12",
+        "Window10",
+        "WinCode2",
+        "Keyapi01",
+        "Ubuntu2404",
+    ] {
+        assert_eq!(base64(text), None, "{text}");
+    }
+}
+
+#[test]
+fn base64_of_bytes_that_are_utf8_but_not_text_reads_as_nothing() {
+    // A carriage return alone, not before a line feed.
+    assert_eq!(base64("aGVsbG8NeA=="), None);
+    // A character no version of Unicode has assigned.
+    assert_eq!(base64("aGVsbG/NuGE="), None);
+    // A format character and a private-use one.
+    assert_eq!(base64("aGVsbG/igK5h"), None);
+    assert_eq!(base64("aGVsbG/uhIFh"), None);
+    // Letters of three scripts: Latin, Greek and Cyrillic.
+    assert_eq!(base64("YWJjIM6xzrLOsyDQsNCx0LI="), None);
+}
+
+#[test]
 fn base64_of_what_isnt_text_reads_as_nothing() {
     // Bytes that aren't UTF-8.
     assert_eq!(base64("//79/Pv6"), None);
