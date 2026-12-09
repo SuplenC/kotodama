@@ -101,9 +101,9 @@ fn an_open_with_a_query_a_view_or_an_app_reads_nothing() {
 #[test]
 fn a_toggle_that_closes_the_menu_reads_nothing() {
     let mut d = desk("");
-    d.menu_says(FromFrontEnd::Shown);
-    d.h.advance(SECOND);
     d.highlight();
+    d.h.advance(SECOND);
+    d.menu_says(FromFrontEnd::Shown);
     d.h.advance(SECOND);
 
     d.toggle();
@@ -215,10 +215,34 @@ fn a_menu_closed_by_the_daemon_counts_as_hidden() {
     d.highlight();
     d.menu_says(FromFrontEnd::Closed);
     d.h.advance(SECOND);
+    d.toggle();
+    assert_eq!(d.reads(), []);
 
+    d.highlight();
+    d.h.advance(SECOND);
     d.toggle();
 
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn a_menu_that_disconnects_counts_as_hidden() {
+    let mut d = desk("");
+    d.menu_says(FromFrontEnd::Shown);
+    d.h.advance(SECOND);
+    d.highlight();
+    d.h.event(Event::FrontEndDown { front_end: d.menu.id });
+    d.menu = d.h.front_end();
+    d.h.query(&d.menu, "");
+    d.h.advance(SECOND);
+    d.toggle();
     assert_eq!(d.reads(), []);
+
+    d.highlight();
+    d.h.advance(SECOND);
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
 }
 
 #[test]
