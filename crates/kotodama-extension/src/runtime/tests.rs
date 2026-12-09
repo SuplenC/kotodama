@@ -1,3 +1,6 @@
+use std::os::fd::AsFd;
+use std::os::fd::FromRawFd;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::sync::mpsc;
 use std::thread;
@@ -6,6 +9,7 @@ use std::time::Instant;
 
 use super::missing_wayland_display;
 use super::wait_for;
+use super::wait_for_until;
 
 /// A program started before the compositor's environment reached it
 /// passes on the display it would have had.
@@ -111,4 +115,27 @@ fn a_missing_directory_is_tried_again_after_a_while() {
         |_| {},
     );
     assert_eq!(tries, 3);
+}
+
+#[test]
+fn a_wait_given_a_stop_ends_with_nothing_as_soon_as_it_fires() {
+    let runtime = tempfile::tempdir().unwrap();
+    let mut fds = [0; 2];
+    // SAFETY: two ints for pipe2 to fill, which are then ours to own.
+    assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+    // SAFETY: pipe2 just opened both, and nothing else owns them.
+    let (stopped, stop) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    let (done, waited) = mpsc::channel();
+    let dir = runtime.path().to_owned();
+    thread::spawn(move || {
+        let found: Option<()> = wait_for_until(&[&dir], stopped.as_fd(), || Err("not there".into()), |_| {});
+        let _ = done.send(found);
+    });
+    thread::sleep(Duration::from_millis(300));
+
+    let asked = Instant::now();
+    drop(stop);
+
+    assert_eq!(waited.recv_timeout(Duration::from_secs(5)).unwrap(), None);
+    assert!(asked.elapsed() < Duration::from_millis(100), "{:?}", asked.elapsed());
 }
