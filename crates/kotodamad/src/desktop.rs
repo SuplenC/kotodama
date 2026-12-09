@@ -531,10 +531,7 @@ mod linux {
                 return;
             }
             match Client::new(&conn, self.watching.clone()) {
-                Ok(client) => {
-                    self.client = Some(client);
-                    self.unusable = 0;
-                }
+                Ok(client) => self.set_up(client),
                 Err(err) => {
                     if self.unusable == 0 {
                         log::error!("can't follow the primary selection: {err}");
@@ -544,19 +541,25 @@ mod linux {
             }
         }
 
+        /// Takes `client` as the connection, however it was made: a wait under
+        /// way is no longer needed, and the next one, once it is lost, starts
+        /// at once.
+        fn set_up(&mut self, client: Client) {
+            self.client = Some(client);
+            self.waiting = None;
+            self.unusable = 0;
+        }
+
         fn handle(&mut self, request: Request) {
             match request {
                 Request::Output(output, requested, settings) => {
                     self.take_waited();
                     if self.client.is_none() {
-                        self.client = self
-                            .display
-                            .connect()
+                        let client = (self.display.connect())
                             .and_then(|conn| Client::new(&conn, self.watching.clone()))
-                            .map_err(|err| log::error!("can't type or paste: {err}"))
-                            .ok();
-                        if self.client.is_some() {
-                            self.waiting = None;
+                            .map_err(|err| log::error!("can't type or paste: {err}"));
+                        if let Ok(client) = client {
+                            self.set_up(client);
                         }
                     }
                     if let Some(client) = &mut self.client
