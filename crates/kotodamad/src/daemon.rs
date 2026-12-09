@@ -1713,7 +1713,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 }
             }
             Event::SelectedText { id, text } => {
-                if self.selected.arrived(id, text) {
+                if self.selected.arrived(id, text, now) {
                     self.selected_text_arrived(now);
                 }
             }

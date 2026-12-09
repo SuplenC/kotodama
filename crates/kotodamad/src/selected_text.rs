@@ -337,12 +337,16 @@ impl SelectedText {
         }
     }
 
-    /// The desktop's answer to the read `id`: the text, or `None` when there
-    /// was none. Returns whether it ended the read the open waits for; an
-    /// answer to another read, or one past its deadline, is dropped.
-    pub fn arrived(&mut self, id: u64, text: Option<Text>) -> bool {
+    /// The desktop's answer to the read `id`, arriving at `now`: the text,
+    /// or `None` when there was none. Returns whether it ended the read the
+    /// open waits for. An answer to another read is dropped; one at or past
+    /// the deadline ends the read without its text, as the deadline would
+    /// have had the Daemon woken for it first.
+    pub fn arrived(&mut self, id: u64, text: Option<Text>, now: Instant) -> bool {
         let Open::Reading {
-            id: awaited, change, ..
+            id: awaited,
+            change,
+            deadline,
         } = self.open
         else {
             return false;
@@ -351,8 +355,8 @@ impl SelectedText {
             return false;
         }
         self.open = match text {
-            Some(text) => Open::Held { text, change },
-            None => Open::None,
+            Some(text) if now < deadline => Open::Held { text, change },
+            _ => Open::None,
         };
         true
     }

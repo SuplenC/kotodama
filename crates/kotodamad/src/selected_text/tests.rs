@@ -151,7 +151,7 @@ fn the_text_read_is_the_text_for_this_open() {
     changes.note(start);
 
     let (id, _) = selected.read(start, start + SECOND);
-    assert!(selected.arrived(id, Text::read(b"2 + 2".to_vec())));
+    assert!(selected.arrived(id, Text::read(b"2 + 2".to_vec()), start));
 
     assert!(!selected.reading());
     assert_eq!(selected.deadline(), None);
@@ -165,12 +165,26 @@ fn an_answer_to_another_read_or_after_the_deadline_is_dropped() {
     changes.note(start);
     let (first, deadline) = selected.read(start, start + SECOND);
 
-    assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec())));
+    assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec()), start));
     assert!(selected.reading());
     assert!(!selected.expire(deadline.checked_sub(Duration::from_millis(1)).unwrap()));
     assert!(selected.expire(deadline));
-    assert!(!selected.arrived(first, Text::read(b"late".to_vec())));
+    assert!(!selected.arrived(first, Text::read(b"late".to_vec()), deadline));
 
+    assert_eq!(selected.text(), None);
+}
+
+#[test]
+fn an_answer_at_the_deadline_ends_the_read_without_its_text_before_it_expires() {
+    let start = Instant::now();
+    let (changes, mut selected) = state(start);
+    changes.note(start);
+    let (id, deadline) = selected.read(start, start + SECOND);
+
+    let ended = selected.arrived(id, Text::read(b"late".to_vec()), deadline);
+
+    assert!(ended);
+    assert!(!selected.reading());
     assert_eq!(selected.text(), None);
 }
 
@@ -182,7 +196,7 @@ fn no_text_from_the_source_is_no_selected_text() {
 
     let (id, _) = selected.read(start, start + SECOND);
 
-    assert!(selected.arrived(id, None));
+    assert!(selected.arrived(id, None, start));
     assert_eq!(selected.text(), None);
 }
 
@@ -193,7 +207,7 @@ fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
     let at = start + SECOND;
     changes.note(at);
     let (id, _) = selected.read(at, at + SECOND);
-    selected.arrived(id, Text::read(b"hello".to_vec()));
+    selected.arrived(id, Text::read(b"hello".to_vec()), start);
 
     selected.hidden(at + 2 * SECOND);
     let dropped = selected.over();
@@ -214,7 +228,7 @@ fn a_read_under_way_is_for_an_open_still_to_come_and_outlives_the_one_before() {
     assert!(!selected.over());
 
     assert!(selected.reading());
-    assert!(selected.arrived(id, Text::read(b"hello".to_vec())));
+    assert!(selected.arrived(id, Text::read(b"hello".to_vec()), start));
 }
 
 #[test]
@@ -224,7 +238,7 @@ fn a_used_change_is_never_offered_again_and_the_next_one_is() {
     let at = start + SECOND;
     changes.note(at);
     let (id, _) = selected.read(at, at + SECOND);
-    selected.arrived(id, Text::read(b"hello".to_vec()));
+    selected.arrived(id, Text::read(b"hello".to_vec()), start);
 
     selected.used();
     selected.hidden(at + 2 * SECOND);
@@ -247,7 +261,7 @@ fn turning_it_off_forgets_the_text_and_the_read() {
     selected.off();
 
     assert!(!selected.reading());
-    assert!(!selected.arrived(id, Text::read(b"hello".to_vec())));
+    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), start));
     assert_eq!(selected.text(), None);
     assert_eq!(changes.last(), None);
 }
