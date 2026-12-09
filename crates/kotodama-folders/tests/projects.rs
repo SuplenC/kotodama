@@ -353,3 +353,15 @@ fn a_git_config_too_big_for_one_names_no_remote() {
 
     assert_eq!(named(&find(&search, 2), "app").remote, None);
 }
+
+#[test]
+fn a_git_config_that_isnt_utf8_names_no_remote() {
+    let (_dir, search) = search();
+    let app = search.join("app");
+    repo(&app);
+    let mut config = b"[remote \"origin\"]\n\turl = git@github.com:me/app.git\n".to_vec();
+    config.extend_from_slice(b"[user]\n\tname = J\xf6rg\n");
+    fs::write(app.join(".git/config"), config).unwrap();
+
+    assert_eq!(named(&find(&search, 2), "app").remote, None);
+}

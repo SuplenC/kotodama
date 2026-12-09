@@ -123,3 +123,19 @@ fn a_config_is_read_as_git_writes_it_by_hand_too() {
 
     assert_eq!(remote(config), Some(on(Forge::GitHub, "o/r")));
 }
+
+#[test]
+fn a_remote_that_insteadof_or_an_ssh_host_alias_renames_is_on_no_forge() {
+    let instead_of = "[url \"git@github.com:\"]\n\tinsteadOf = gh:\n[remote \"origin\"]\n\turl = gh:o/r.git\n";
+    let alias = "[remote \"origin\"]\n\turl = git@github-work:o/r.git\n";
+
+    assert_eq!(remote(instead_of), None);
+    assert_eq!(remote(alias), None);
+}
+
+#[test]
+fn of_a_remote_with_several_urls_the_first_names_the_repository() {
+    let config = "[remote \"origin\"]\n\turl = git@github.com:first/app.git\n\turl = git@gitlab.com:second/app.git\n";
+
+    assert_eq!(remote(config), Some(on(Forge::GitHub, "first/app")));
+}
