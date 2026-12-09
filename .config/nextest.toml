@@ -12,6 +12,13 @@ slow-timeout = { period = "15s", terminate-after = 4 }
 filter = "test(the_rust_scaffold_builds_and_passes_the_check)"
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The first of the Bundled extensions' checks builds the Bundled extensions
+# that read the Selected text into a target directory of their own, which on a
+# cold CI runner compiles their dependencies once more; the others wait for it.
+[[profile.default.overrides]]
+filter = "test(/passes_the_check_with_(its_selected_texts|a_selected_text)$/)"
+slow-timeout = { period = "60s", terminate-after = 5 }
+
 [profile.ci]
 # Report every failure in one run rather than stop at the first.
 fail-fast = false

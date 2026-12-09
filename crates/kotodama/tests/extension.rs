@@ -1,7 +1,8 @@
 //! Runs `kotodama extension check` on the example Extensions, on broken ones, on ones that read
-//! the Selected text, and on each scaffold `kotodama extension new` writes. The examples and
-//! scaffolds need bash, jq, Python and Node 23.6 or later, and the Rust scaffold cargo, all of
-//! which the dev environment provides.
+//! the Selected text, on the Bundled extensions that read it, with texts of their own, and on
+//! each scaffold `kotodama extension new` writes. The examples and scaffolds need bash, jq, Python
+//! and Node 23.6 or later, and the Bundled extensions and the Rust scaffold cargo, all of which
+//! the dev environment provides.
 
 use std::env;
 use std::fmt::Write as _;
@@ -232,6 +233,124 @@ fn a_selected_text_no_pattern_matches_is_not_sent() {
     assert!(report.contains("it exits once its stdin closes"), "{report}");
 }
 
+/// The Bundled extensions that sign up for the Selected text.
+const READERS: [&str; 4] = ["calculator", "folders", "text-tools", "web-search"];
+
+/// The workspace's target directory.
+fn target_dir() -> PathBuf {
+    env::var_os("CARGO_TARGET_DIR").map_or_else(
+        || env::current_exe().unwrap().ancestors().nth(3).unwrap().to_owned(),
+        PathBuf::from,
+    )
+}
+
+/// The Bundled extension `name`, installed under `parent` as a package installs it: its
+/// `manifest.toml` with its binary beside it. Returns its directory.
+///
+/// The binaries are built into a target directory of their own: built into the workspace's, the
+/// binary each Bundled extension's own tests start would be replaced while they run. Every test
+/// builds all of them with the same command, so the first builds and the others find them built.
+fn bundled(parent: &Path, name: &str) -> String {
+    let target = target_dir().join("bundled-check");
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo.args(["build", "--bins", "--offline", "--quiet"]);
+    for reader in READERS {
+        cargo.args(["--package", &format!("kotodama-{reader}")]);
+    }
+    let built = cargo
+        .current_dir(repo())
+        .env("CARGO_TARGET_DIR", &target)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", report(&built));
+
+    let dir = parent.join(name);
+    fs::create_dir(&dir).unwrap();
+    let crate_dir = repo().join("crates").join(format!("kotodama-{name}"));
+    fs::copy(crate_dir.join("manifest.toml"), dir.join("manifest.toml")).unwrap();
+    let program = format!("kotodama-{name}");
+    fs::copy(target.join("debug").join(&program), dir.join(&program)).unwrap();
+    dir.to_str().unwrap().to_owned()
+}
+
+/// Checks the Extension in `dir` with each of `texts` as the Selected text: it passes, answers
+/// with the one Reading of the id and sort given beside the text, and no report prints the text.
+fn reads(dir: &str, texts: &[(&str, &str, &str)]) {
+    for &(text, id, sort) in texts {
+        let output = kotodama(&["extension", "check", dir, "--selected-text", text]);
+        let report = report(&output);
+        assert!(output.status.success(), "{text:?}: {report}");
+        assert!(report.contains("\nNo problems."), "{text:?}: {report}");
+        assert!(
+            report.contains(&format!("Selected text: 1 Reading: `{id}`, of the sorts `{sort}`")),
+            "{text:?}: {report}"
+        );
+        assert!(!report.contains(text), "the report prints the Selected text:\n{report}");
+    }
+}
+
+#[test]
+fn the_calculator_passes_the_check_with_its_selected_texts() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = bundled(parent.path(), "calculator");
+    reads(
+        &dir,
+        &[
+            ("+475,237 -331,601", "maths-1", "maths"),
+            ("12, 30, 7", "maths-1", "maths"),
+            ("1700000000", "timestamp-1", "timestamp"),
+        ],
+    );
+}
+
+#[test]
+fn web_search_passes_the_check_with_its_selected_texts() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = bundled(parent.path(), "web-search");
+    // A regular file outside the Extension's directory, whose path the report's heading doesn't
+    // hold.
+    let file = fs::canonicalize(repo().join("README.md")).unwrap();
+    reads(
+        &dir,
+        &[
+            ("example.com", "reading:link", "link"),
+            ("me@example.com", "reading:email", "email"),
+            (file.to_str().unwrap(), "reading:path", "path"),
+        ],
+    );
+}
+
+#[test]
+fn text_tools_passes_the_check_with_its_selected_texts() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = bundled(parent.path(), "text-tools");
+    reads(
+        &dir,
+        &[
+            (r#"{"a":[1,2]}"#, "selected:json", "json"),
+            ("#ff8800", "selected:colour", "colour"),
+            ("aGVsbG8gd29ybGQ=", "selected:base64", "base64"),
+            ("caf%C3%A9", "selected:percent", "percent"),
+        ],
+    );
+}
+
+/// The check sends an empty config, and the folders Extension reads nothing before its config
+/// names a folder: it says it can't do anything yet, so the Daemon would send it no Selected text.
+/// Its Manifest's patterns and its handshake still pass.
+#[test]
+fn folders_passes_the_check_with_a_selected_text() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = bundled(parent.path(), "folders");
+    let text = "SuplenC/kotodama#278";
+    let output = kotodama(&["extension", "check", &dir, "--selected-text", text]);
+    let report = report(&output);
+    assert!(output.status.success(), "{report}");
+    assert!(report.contains("\nNo problems, "), "{report}");
+    assert!(report.contains("--selected-text does nothing"), "{report}");
+    assert!(!report.contains(text), "the report prints the Selected text:\n{report}");
+}
+
 /// Writes the scaffold `notes` in `language` under `parent`, and returns its directory.
 fn scaffold(parent: &Path, language: &str) -> String {
     let parent = parent.to_str().unwrap();
@@ -270,10 +389,6 @@ fn the_rust_scaffold_builds_and_passes_the_check() {
     }
     fs::write(&manifest, cargo_toml).unwrap();
 
-    let target = env::var_os("CARGO_TARGET_DIR").map_or_else(
-        || env::current_exe().unwrap().ancestors().nth(3).unwrap().to_owned(),
-        PathBuf::from,
-    );
     let built = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .args([
             "install",
@@ -285,7 +400,7 @@ fn the_rust_scaffold_builds_and_passes_the_check() {
             "--offline",
             "--quiet",
         ])
-        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_TARGET_DIR", target_dir())
         .output()
         .unwrap();
     assert!(built.status.success(), "{}", report(&built));
