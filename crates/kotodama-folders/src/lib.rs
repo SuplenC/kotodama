@@ -9,6 +9,8 @@
 //!   change (`scan`).
 //! - The forges, and the repository a remote names: `forge`.
 //! - Reading a git reference in the Selected text: `reference`.
+//! - Ranking the projects on a forge for the View a bare `#123` pushes, off the protocol loop:
+//!   `recency`.
 //! - The Items they become, the Reading of a git reference, and their Action ids: `items`.
 //!
 //! # Not here

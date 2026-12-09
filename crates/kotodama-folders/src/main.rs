@@ -14,6 +14,7 @@
 //! - Finding and watching the projects and scripts: the library's `scan`, `projects` and `scripts`.
 //! - The config table, the commands and the Items: the library's `settings` and `items`.
 //! - Reading a git reference, and the forges: the library's `reference` and `forge`.
+//! - Ranking the projects for the View a bare `#123` pushes: the library's `recency`.
 //! - How a command is started and followed: `kotodama_extension::launch`.
 
 #![forbid(unsafe_code)]
@@ -45,6 +46,9 @@ use kotodama_folders::items::RUN;
 use kotodama_folders::items::SHELL;
 use kotodama_folders::projects;
 use kotodama_folders::projects::Project;
+use kotodama_folders::recency::Asked;
+use kotodama_folders::recency::Ranked;
+use kotodama_folders::recency::Recency;
 use kotodama_folders::reference;
 use kotodama_folders::reference::Reference;
 use kotodama_folders::scan::Scan;
@@ -67,6 +71,8 @@ enum Own {
     Scanned(Scan),
     /// A script run in the background exited.
     Ended { job: String, title: String, ended: Ended },
+    /// The projects were ranked for the View a bare `#123` pushes.
+    Ranked(Ranked),
 }
 
 fn main() -> ExitCode {
@@ -85,11 +91,17 @@ fn run() -> Result<(), kotodama_protocol::Error> {
         let _ = results.send(Event::Own(Own::Scanned(scan)));
     })
     .map_err(kotodama_protocol::Error::Io)?;
+    let ranked = events.clone();
+    let recency = Recency::start(projects::last_work, move |answer| {
+        let _ = ranked.send(Event::Own(Own::Ranked(answer)));
+    })
+    .map_err(kotodama_protocol::Error::Io)?;
 
     let mut extension = Extension {
         writer,
         events,
         scanner,
+        recency,
         home: std::env::var_os("HOME").map(PathBuf::from),
         settings: Settings::default(),
         projects: BTreeMap::new(),
@@ -103,6 +115,7 @@ fn run() -> Result<(), kotodama_protocol::Error> {
             Event::Message(message) => extension.message(message)?,
             Event::Own(Own::Scanned(scan)) => extension.scanned(scan)?,
             Event::Own(Own::Ended { job, title, ended }) => extension.ended(job, title, ended)?,
+            Event::Own(Own::Ranked(ranked)) => extension.ranked(&ranked)?,
             Event::Hangup => break,
         }
     }
@@ -114,6 +127,7 @@ struct Extension {
     /// Where a background script's thread says it ended.
     events: Sender<Event<Own>>,
     scanner: Scanner,
+    recency: Recency,
     /// Shown as `~` in the Items, and what a leading `~` in the config stands for.
     home: Option<PathBuf>,
     settings: Settings,
@@ -144,13 +158,17 @@ impl Extension {
                 arguments,
             } => {
                 let outcome = if item.id == items::READING || item.id.starts_with(items::REPOSITORY_ROW) {
-                    self.run_reference(&item, &action)
+                    self.run_reference(invocation, &item, &action)
                 } else {
-                    self.run(&item.id, &action, &arguments).map(|()| Outcome::Close)
+                    self.run(&item.id, &action, &arguments).map(|()| Some(Outcome::Close))
                 };
-                let outcome = outcome.unwrap_or_else(|err| Outcome::Failed {
-                    message: err.to_string(),
-                });
+                let outcome = match outcome {
+                    Ok(Some(outcome)) => outcome,
+                    Ok(None) => return Ok(()),
+                    Err(err) => Outcome::Failed {
+                        message: err.to_string(),
+                    },
+                };
                 self.send(&FromExtension::ActionDone { invocation, outcome })
             }
             ToExtension::SelectedText { id, text } => {
@@ -216,8 +234,9 @@ impl Extension {
     }
 
     /// Runs `action` on the Reading of a git reference, or on a row of the View that asks which
-    /// repository a bare `#123` is in, which closes that View.
-    fn run_reference(&mut self, item: &ItemRef, action: &str) -> Result<Outcome, RunError> {
+    /// repository a bare `#123` is in, which closes that View. `None` when the Action is answered
+    /// once the projects are ranked for that View.
+    fn run_reference(&mut self, invocation: u64, item: &ItemRef, action: &str) -> Result<Option<Outcome>, RunError> {
         let outcome = match (&item.kind, action) {
             (ItemKind::Url { url }, OPEN) => {
                 launch::launch(&url::opener(url), None).map_err(RunError::Launch)?;
@@ -228,13 +247,17 @@ impl Extension {
                 let Some(Reference::Number(number)) = reference::read(text, []) else {
                     return Err(RunError::NoNumber);
                 };
-                let repositories = projects::by_last_work(self.projects.values());
-                if repositories.is_empty() {
+                let on_forge: Vec<Project> = self
+                    .projects
+                    .values()
+                    .filter(|project| project.remote.is_some())
+                    .cloned()
+                    .collect();
+                if on_forge.is_empty() {
                     return Err(RunError::NoForge);
                 }
-                let view = items::repositories(number, &repositories);
-                self.send(&FromExtension::PushView(view)).map_err(RunError::Send)?;
-                return Ok(Outcome::KeepOpen);
+                self.recency.rank(Asked { invocation, number }, on_forge);
+                return Ok(None);
             }
             _ => return Err(RunError::no_reference_action(action)),
         };
@@ -244,7 +267,23 @@ impl Extension {
             })
             .map_err(RunError::Send)?;
         }
-        Ok(outcome)
+        Ok(Some(outcome))
+    }
+
+    /// Pushes the View of the repositories a bare `#123` may be in, ranked, and answers the Action
+    /// that asked for it.
+    fn ranked(&mut self, ranked: &Ranked) -> Result<(), kotodama_protocol::Error> {
+        let repositories: Vec<_> = ranked
+            .projects
+            .iter()
+            .filter_map(|project| project.remote.as_ref().map(|repository| (repository, project)))
+            .collect();
+        let Asked { invocation, number } = ranked.asked;
+        self.send(&FromExtension::PushView(items::repositories(number, &repositories)))?;
+        self.send(&FromExtension::ActionDone {
+            invocation,
+            outcome: Outcome::KeepOpen,
+        })
     }
 
     /// Runs `action` on the project or script whose Item is `id`.

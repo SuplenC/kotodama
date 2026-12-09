@@ -361,12 +361,14 @@ fn submodule_paths(text: &str) -> Vec<&str> {
     paths
 }
 
-/// The projects on a forge, one for each repository, the one worked in last first: by when git
-/// last wrote its index, which a commit, a checkout or a status in it does. Of the projects of
-/// one repository, such as its worktrees, the one worked in last stands for it. Looks at one file
-/// per project on a forge, so it is for an Action, never for an answer.
+/// The projects on a forge, one for each repository, the one worked in last first, by
+/// `last_work`, such as [`last_work`]. Of the projects of one repository, such as its worktrees,
+/// the one worked in last stands for it.
 #[must_use]
-pub fn by_last_work<'a>(projects: impl IntoIterator<Item = &'a Project>) -> Vec<(&'a Repository, &'a Project)> {
+pub fn by_last_work<'a>(
+    projects: impl IntoIterator<Item = &'a Project>,
+    last_work: impl Fn(&Path) -> Option<SystemTime>,
+) -> Vec<(&'a Repository, &'a Project)> {
     let mut by_repository: HashMap<(Forge, String), (Option<SystemTime>, &Repository, &Project)> = HashMap::new();
     for project in projects {
         let Some(repository) = &project.remote else {
@@ -392,10 +394,13 @@ pub fn by_last_work<'a>(projects: impl IntoIterator<Item = &'a Project>) -> Vec<
         .collect()
 }
 
-/// When git last wrote the index of the project at `path`: in `.git`, in the git dir a `.git`
-/// file names for a worktree or a submodule, or in a bare repository itself. A project with a
-/// `.git` has its index there, never in its working tree, where `index` is the user's own.
-fn last_work(path: &Path) -> Option<SystemTime> {
+/// When git last wrote the index of the project at `path`, which a commit, a checkout or a status
+/// in it does: in `.git`, in the git dir a `.git` file names for a worktree or a submodule, or in
+/// a bare repository itself. A project with a `.git` has its index there, never in its working
+/// tree, where `index` is the user's own. It looks at up to three files on the project's disk,
+/// so it runs off the protocol loop: `recency.rs`.
+#[must_use]
+pub fn last_work(path: &Path) -> Option<SystemTime> {
     let modified = |index: PathBuf| fs::metadata(index).and_then(|metadata| metadata.modified()).ok();
     let git = path.join(".git");
     match fs::metadata(&git) {

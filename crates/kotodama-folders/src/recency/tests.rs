@@ -28,9 +28,9 @@ fn project(name: &str) -> Project {
 }
 
 /// `b` was worked in after `a`.
-fn worked(path: &Path) -> Option<SystemTime> {
+fn worked(path: &Path) -> SystemTime {
     let seconds = if path.ends_with("b") { 2 } else { 1 };
-    Some(UNIX_EPOCH + Duration::from_secs(seconds))
+    UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
 fn asked(invocation: u64) -> Asked {
@@ -51,7 +51,7 @@ fn a_look_at_the_projects_that_hangs_holds_up_no_caller_and_is_answered_unranked
             move |path| {
                 // Held until `release` is dropped, as a stat on a mount that doesn't answer.
                 let _ = held.recv();
-                worked(path)
+                Some(worked(path))
             },
             move |ranked| {
                 let _ = answer.send(ranked);
