@@ -10,9 +10,9 @@
 //! The Wayland connection lives on a thread of its own and stays open: the
 //! Daemon must keep serving the clipboard it set until something else takes
 //! it. It opens on the first request, or, while the Daemon watches the
-//! primary selection, as soon as the compositor is there and can be used,
-//! waited for and connected to on a thread of its own, which tries again
-//! only when the runtime directory changes or after a backoff. Dropping
+//! primary selection, as soon as the compositor is there, waited for on a
+//! thread of its own. A connection that can't be used, as on a compositor
+//! with no seat, is logged once and tried again after a backoff. Dropping
 //! [`Wayland`] ends both threads and closes the connection. The compositor is found without
 //! `WAYLAND_DISPLAY` too (`kotodama_extension::wayland::Display`), so a Daemon started before the
 //! compositor's environment reached it still types; a request that finds no
@@ -363,6 +363,7 @@ mod linux {
                     client: None,
                     watching: None,
                     waiting: None,
+                    unusable: 0,
                 }
                 .run(&inbox, &wake_rx);
             });
@@ -376,17 +377,35 @@ mod linux {
     }
 
     /// A thread of its own that waits for the compositor and connects to
-    /// it, while the primary selection is watched with no connection.
-    /// Dropping it gives it up: it connects nothing more, and what it had
-    /// connected is dropped.
+    /// it, while the primary selection is watched with no connection. The
+    /// client is set up on the desktop thread, so a change is never noted
+    /// before the desktop thread can read it. Given up, it hands back no
+    /// connection, and ends at its next try; dropping it gives it up.
     struct Waiting {
         /// Closes, so polls readable, once the waiting thread has ended,
         /// connected or not.
         ended: OwnedFd,
-        /// The client it connected, once it has.
-        client: Receiver<Client>,
-        /// Set once it is given up.
+        /// The connection it made, once it has.
+        conn: Receiver<Connection>,
+        /// Set while it is given up, which it reads at each try.
         given_up: Arc<AtomicBool>,
+    }
+
+    /// The least a wait waits after a connection that couldn't be used,
+    /// doubled for each one after it: a compositor that takes connections
+    /// but has no seat may still be starting.
+    const RETRY_MIN: Duration = Duration::from_millis(100);
+    /// The most a wait waits after connections that couldn't be used: such
+    /// a compositor is tried twice a minute, which costs nothing.
+    const RETRY_MAX: Duration = Duration::from_secs(30);
+
+    /// How long a wait for the compositor waits before it starts, after
+    /// `unusable` connections in a row that couldn't be used.
+    pub(super) fn retry_after(unusable: u32) -> Duration {
+        if unusable == 0 {
+            return Duration::ZERO;
+        }
+        RETRY_MIN.saturating_mul(1 << (unusable - 1).min(16)).min(RETRY_MAX)
     }
 
     impl Drop for Waiting {
@@ -404,6 +423,8 @@ mod linux {
         watching: Option<Arc<Changes>>,
         /// The wait for the compositor, while there is one.
         waiting: Option<Waiting>,
+        /// Connections in a row from a wait that couldn't be used.
+        unusable: u32,
     }
 
     impl Thread {
@@ -445,7 +466,8 @@ mod linux {
                     }
                 }
                 if waited {
-                    self.compositor_waited();
+                    self.take_waited();
+                    self.waiting = None;
                 }
                 if woken {
                     let mut buf = [0; 64];
@@ -460,11 +482,9 @@ mod linux {
         }
 
         /// While the primary selection is watched with no connection, has a
-        /// thread wait for the compositor and connect to it, trying again
-        /// only after the runtime directory changes or a backoff: it costs
-        /// nothing until the compositor is there, and a compositor whose
-        /// connection can't be used, as one with no seat, is neither
-        /// hammered nor logged on every try.
+        /// thread wait for the compositor, which costs nothing until it is
+        /// there. After a connection that couldn't be used, the next wait
+        /// starts only after a backoff, [`retry_after`].
         fn wait_for_compositor(&mut self) {
             if self.watching.is_none() || self.client.is_some() || self.waiting.is_some() {
                 return;
@@ -476,48 +496,58 @@ mod linux {
                     return;
                 }
             };
-            let (connected, client) = mpsc::sync_channel(1);
+            let (connected, conn) = mpsc::sync_channel(1);
             let given_up = Arc::new(AtomicBool::new(false));
             let gave_up = Arc::clone(&given_up);
             let display = self.display.clone();
-            let watching = self.watching.clone();
+            let delay = retry_after(self.unusable);
             spawn("wayland-wait".into(), move || {
                 // Closed as the thread ends, which tells the desktop thread.
                 let _end = end;
-                let client = display.wait(
-                    |conn| {
-                        if gave_up.load(Ordering::Relaxed) {
-                            return Ok(None);
-                        }
-                        Client::new(&conn, watching.clone()).map(Some)
-                    },
+                thread::sleep(delay);
+                let conn = display.wait(
+                    |conn| Ok((!gave_up.load(Ordering::Relaxed)).then_some(conn)),
                     |err| log::info!("waiting for the compositor: {err}"),
                 );
-                if let Some(client) = client {
-                    let _ = connected.send(client);
+                if let Some(conn) = conn {
+                    let _ = connected.send(conn);
                 }
             });
-            self.waiting = Some(Waiting {
-                ended,
-                client,
-                given_up,
-            });
+            self.waiting = Some(Waiting { ended, conn, given_up });
         }
 
-        /// The wait for the compositor ended: the client it connected is the
-        /// thread's, unless a request connected one first.
-        fn compositor_waited(&mut self) {
-            let Some(waiting) = self.waiting.take() else {
+        /// Sets up the client on the connection the wait for the compositor
+        /// made, if it has made one, unless a request connected first. A
+        /// connection that can't be used is logged the first time only.
+        fn take_waited(&mut self) {
+            let Some(waiting) = &self.waiting else {
                 return;
             };
-            if self.client.is_none() {
-                self.client = waiting.client.try_recv().ok();
+            let Ok(conn) = waiting.conn.try_recv() else {
+                return;
+            };
+            self.waiting = None;
+            if self.client.is_some() || self.watching.is_none() {
+                return;
+            }
+            match Client::new(&conn, self.watching.clone()) {
+                Ok(client) => {
+                    self.client = Some(client);
+                    self.unusable = 0;
+                }
+                Err(err) => {
+                    if self.unusable == 0 {
+                        log::error!("can't follow the primary selection: {err}");
+                    }
+                    self.unusable = self.unusable.saturating_add(1);
+                }
             }
         }
 
         fn handle(&mut self, request: Request) {
             match request {
                 Request::Output(output, requested, settings) => {
+                    self.take_waited();
                     if self.client.is_none() {
                         self.client = self
                             .display
@@ -539,15 +569,17 @@ mod linux {
                     }
                 }
                 Request::Watch(changes) => {
-                    // A wait under way would connect a client that notes the
-                    // changes where they were noted before.
-                    self.waiting = None;
+                    // While nothing is watched, a wait connects nothing more.
+                    if let Some(waiting) = &self.waiting {
+                        waiting.given_up.store(changes.is_none(), Ordering::Relaxed);
+                    }
                     self.watching.clone_from(&changes);
                     if let Some(client) = &mut self.client {
                         client.state.primary.watch(changes);
                     }
                 }
                 Request::Read { id, deadline } => {
+                    self.take_waited();
                     let text = self.client.as_mut().and_then(|client| client.read(deadline));
                     let _ = self.events.send(Event::SelectedText { id, text });
                 }

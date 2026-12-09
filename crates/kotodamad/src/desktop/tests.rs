@@ -34,6 +34,21 @@ fn the_keymap_names_unicode_keysyms_and_return_for_newline() {
     assert!(xkb.contains("maximum = 11;"), "{xkb}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_connection_that_cant_be_used_is_tried_again_ever_later_up_to_half_a_minute() {
+    use super::linux::retry_after;
+
+    let ms = Duration::from_millis;
+
+    assert_eq!(retry_after(0), Duration::ZERO);
+    assert_eq!(retry_after(1), ms(100));
+    assert_eq!(retry_after(2), ms(200));
+    assert_eq!(retry_after(9), Duration::from_secs(25) + ms(600));
+    assert_eq!(retry_after(10), Duration::from_secs(30));
+    assert_eq!(retry_after(u32::MAX), Duration::from_secs(30));
+}
+
 /// The desktop thread against a compositor faked in the test's process.
 #[cfg(target_os = "linux")]
 mod primary_selection {
