@@ -10,9 +10,11 @@
 //! The Wayland connection lives on a thread of its own and stays open: the
 //! Daemon must keep serving the clipboard it set until something else takes
 //! it. It opens on the first request, or, while the Daemon watches the
-//! primary selection, as soon as the compositor is there, waited for on a
-//! thread of its own. The compositor is found without `WAYLAND_DISPLAY` too
-//! (`kotodama_extension::wayland::Display`), so a Daemon started before the
+//! primary selection, as soon as the compositor is there and can be used,
+//! waited for and connected to on a thread of its own, which tries again
+//! only when the runtime directory changes or after a backoff. Dropping
+//! [`Wayland`] ends both threads and closes the connection. The compositor is found without
+//! `WAYLAND_DISPLAY` too (`kotodama_extension::wayland::Display`), so a Daemon started before the
 //! compositor's environment reached it still types; a request that finds no
 //! compositor fails, and the next one tries again. A request the compositor
 //! can't serve, such as a paste with no virtual keyboard, fails before it
@@ -284,6 +286,8 @@ mod linux {
     use std::os::fd::AsFd;
     use std::os::fd::OwnedFd;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::sync::mpsc::Receiver;
     use std::sync::mpsc::Sender;
@@ -337,12 +341,11 @@ mod linux {
         /// Read the primary selection held for the read `id`, until
         /// `deadline`.
         Read { id: u64, deadline: Instant },
-        /// The compositor turned up, waited for while watching.
-        Connected(Connection),
     }
 
     /// The handle the Daemon holds: requests go down a channel, and a byte
     /// down a pipe wakes the thread, which also waits on the Wayland socket.
+    /// Dropping it closes the pipe, which ends the thread.
     #[derive(Debug)]
     pub struct Worker {
         requests: Sender<Request>,
@@ -353,18 +356,13 @@ mod linux {
         pub fn start(display: Display, events: Sender<Event>) -> Result<Self, String> {
             let (wake_rx, wake) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC).map_err(|err| err.to_string())?;
             let (requests, inbox) = mpsc::channel();
-            let waker = Waker {
-                requests: requests.clone(),
-                wake: wake.try_clone().map_err(|err| err.to_string())?,
-            };
             spawn("desktop".into(), move || {
                 Thread {
                     display,
                     events,
-                    waker,
                     client: None,
                     watching: None,
-                    waiting: false,
+                    waiting: None,
                 }
                 .run(&inbox, &wake_rx);
             });
@@ -377,18 +375,23 @@ mod linux {
         }
     }
 
-    /// What the thread waiting for the compositor hands its connection
-    /// back through.
-    struct Waker {
-        requests: Sender<Request>,
-        wake: OwnedFd,
+    /// A thread of its own that waits for the compositor and connects to
+    /// it, while the primary selection is watched with no connection.
+    /// Dropping it gives it up: it connects nothing more, and what it had
+    /// connected is dropped.
+    struct Waiting {
+        /// Closes, so polls readable, once the waiting thread has ended,
+        /// connected or not.
+        ended: OwnedFd,
+        /// The client it connected, once it has.
+        client: Receiver<Client>,
+        /// Set once it is given up.
+        given_up: Arc<AtomicBool>,
     }
 
-    impl Waker {
-        fn connected(&self, conn: Connection) {
-            if self.requests.send(Request::Connected(conn)).is_ok() {
-                let _ = rustix::io::write(&self.wake, &[1]);
-            }
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            self.given_up.store(true, Ordering::Relaxed);
         }
     }
 
@@ -396,36 +399,40 @@ mod linux {
     struct Thread {
         display: Display,
         events: Sender<Event>,
-        waker: Waker,
         client: Option<Client>,
         /// Where the primary selection's changes are noted, while they are.
         watching: Option<Arc<Changes>>,
-        /// A thread waits for the compositor, and hands its connection back
-        /// once it is there.
-        waiting: bool,
+        /// The wait for the compositor, while there is one.
+        waiting: Option<Waiting>,
     }
 
     impl Thread {
         fn run(&mut self, inbox: &Receiver<Request>, wake: &OwnedFd) {
             loop {
                 self.wait_for_compositor();
-                // Wait for a request, or for the compositor while we hold the
-                // clipboard or follow the primary selection.
+                // Wait for a request, for the compositor while we hold the
+                // clipboard or follow the primary selection, or for the wait
+                // for the compositor to end.
                 let guard = self.client.as_mut().and_then(|client| {
                     let _ = client.queue.dispatch_pending(&mut client.state);
                     let _ = client.queue.flush();
                     client.queue.prepare_read()
                 });
-                let (woken, readable) = {
+                let (woken, waited, readable) = {
                     let mut fds = vec![PollFd::new(wake, PollFlags::IN)];
-                    if let Some(guard) = &guard {
+                    let waited = self.waiting.as_ref().map(|waiting| {
+                        fds.push(PollFd::new(&waiting.ended, PollFlags::IN));
+                        fds.len() - 1
+                    });
+                    let readable = guard.as_ref().map(|guard| {
                         fds.push(PollFd::from_borrowed_fd(guard.connection_fd(), PollFlags::IN));
-                    }
+                        fds.len() - 1
+                    });
                     if rustix::event::poll(&mut fds, None).is_err() {
                         continue;
                     }
-                    let ready = |fd: &PollFd| !fd.revents().is_empty();
-                    (ready(&fds[0]), fds.get(1).is_some_and(ready))
+                    let ready = |at: Option<usize>| at.is_some_and(|at| !fds[at].revents().is_empty());
+                    (ready(Some(0)), ready(waited), ready(readable))
                 };
                 if let Some(guard) = guard {
                     if readable {
@@ -436,6 +443,9 @@ mod linux {
                     } else {
                         drop(guard);
                     }
+                }
+                if waited {
+                    self.compositor_waited();
                 }
                 if woken {
                     let mut buf = [0; 64];
@@ -450,28 +460,59 @@ mod linux {
         }
 
         /// While the primary selection is watched with no connection, has a
-        /// thread wait for the compositor, which costs nothing until it is
-        /// there.
+        /// thread wait for the compositor and connect to it, trying again
+        /// only after the runtime directory changes or a backoff: it costs
+        /// nothing until the compositor is there, and a compositor whose
+        /// connection can't be used, as one with no seat, is neither
+        /// hammered nor logged on every try.
         fn wait_for_compositor(&mut self) {
-            if self.watching.is_none() || self.client.is_some() || self.waiting {
+            if self.watching.is_none() || self.client.is_some() || self.waiting.is_some() {
                 return;
             }
-            self.waiting = true;
-            let display = self.display.clone();
-            let waker = Waker {
-                requests: self.waker.requests.clone(),
-                wake: match self.waker.wake.try_clone() {
-                    Ok(wake) => wake,
-                    Err(err) => {
-                        log::error!("can't wait for the compositor: {err}");
-                        return;
-                    }
-                },
+            let (ended, end) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
+                Ok(pipe) => pipe,
+                Err(err) => {
+                    log::error!("can't wait for the compositor: {err}");
+                    return;
+                }
             };
+            let (connected, client) = mpsc::sync_channel(1);
+            let given_up = Arc::new(AtomicBool::new(false));
+            let gave_up = Arc::clone(&given_up);
+            let display = self.display.clone();
+            let watching = self.watching.clone();
             spawn("wayland-wait".into(), move || {
-                let conn = display.wait(Ok, |err| log::info!("waiting for the compositor: {err}"));
-                waker.connected(conn);
+                // Closed as the thread ends, which tells the desktop thread.
+                let _end = end;
+                let client = display.wait(
+                    |conn| {
+                        if gave_up.load(Ordering::Relaxed) {
+                            return Ok(None);
+                        }
+                        Client::new(&conn, watching.clone()).map(Some)
+                    },
+                    |err| log::info!("waiting for the compositor: {err}"),
+                );
+                if let Some(client) = client {
+                    let _ = connected.send(client);
+                }
             });
+            self.waiting = Some(Waiting {
+                ended,
+                client,
+                given_up,
+            });
+        }
+
+        /// The wait for the compositor ended: the client it connected is the
+        /// thread's, unless a request connected one first.
+        fn compositor_waited(&mut self) {
+            let Some(waiting) = self.waiting.take() else {
+                return;
+            };
+            if self.client.is_none() {
+                self.client = waiting.client.try_recv().ok();
+            }
         }
 
         fn handle(&mut self, request: Request) {
@@ -484,6 +525,9 @@ mod linux {
                             .and_then(|conn| Client::new(&conn, self.watching.clone()))
                             .map_err(|err| log::error!("can't type or paste: {err}"))
                             .ok();
+                        if self.client.is_some() {
+                            self.waiting = None;
+                        }
                     }
                     if let Some(client) = &mut self.client
                         && let Err(err) = client.output(output, requested, settings)
@@ -495,6 +539,9 @@ mod linux {
                     }
                 }
                 Request::Watch(changes) => {
+                    // A wait under way would connect a client that notes the
+                    // changes where they were noted before.
+                    self.waiting = None;
                     self.watching.clone_from(&changes);
                     if let Some(client) = &mut self.client {
                         client.state.primary.watch(changes);
@@ -503,14 +550,6 @@ mod linux {
                 Request::Read { id, deadline } => {
                     let text = self.client.as_mut().and_then(|client| client.read(deadline));
                     let _ = self.events.send(Event::SelectedText { id, text });
-                }
-                Request::Connected(conn) => {
-                    self.waiting = false;
-                    if self.client.is_none() {
-                        self.client = Client::new(&conn, self.watching.clone())
-                            .map_err(|err| log::error!("can't follow the primary selection: {err}"))
-                            .ok();
-                    }
                 }
             }
         }
