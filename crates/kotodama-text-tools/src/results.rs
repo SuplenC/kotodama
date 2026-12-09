@@ -86,9 +86,10 @@ pub fn readings(text: &str) -> Vec<Reading> {
         .collect()
 }
 
-/// The Results for `query`, typed in the app: what it reads as, first,
-/// then its transforms, then its counts. None for nothing but whitespace,
-/// or for a text past [`MAX_INPUT`].
+/// The Results for `query`, typed in the app: what it reads as first, the
+/// first of it the answer, which takes the top row; then its transforms,
+/// each case only when it changes the text; then its counts. None for
+/// nothing but whitespace, or for a text past [`MAX_INPUT`].
 pub fn typed(query: &str) -> Vec<LiveResult> {
     if query.len() > MAX_INPUT || query.trim().is_empty() {
         return Vec::new();
@@ -97,12 +98,20 @@ pub fn typed(query: &str) -> Vec<LiveResult> {
         .into_iter()
         .map(|found| live(found.item(TYPED), 1.0))
         .collect();
+    if let Some(first) = results.first_mut() {
+        first.answer = true;
+    }
     let head = cut(query, HEAD_BYTES);
-    let mut transforms = vec![
-        (Form::Upper, "Uppercase", transform::upper(head)),
-        (Form::Lower, "Lowercase", transform::lower(head)),
-        (Form::Title, "Title Case", transform::title(head)),
-    ];
+    let mut transforms = Vec::with_capacity(5);
+    if !transform::is_upper(query) {
+        transforms.push((Form::Upper, "Uppercase", transform::upper(head)));
+    }
+    if !transform::is_lower(query) {
+        transforms.push((Form::Lower, "Lowercase", transform::lower(head)));
+    }
+    if !transform::is_title(query) {
+        transforms.push((Form::Title, "Title Case", transform::title(head)));
+    }
     let trimmed = transform::trim(query);
     if trimmed.len() != query.len() {
         transforms.push((Form::Trim, "Trimmed", cut(trimmed, HEAD_BYTES).to_owned()));

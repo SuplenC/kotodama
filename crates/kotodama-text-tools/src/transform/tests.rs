@@ -62,6 +62,21 @@ fn title_case_keeps_letters_whose_titlecase_is_not_their_uppercase() {
 }
 
 #[test]
+fn a_text_is_in_a_case_when_the_case_changes_nothing() {
+    assert!(is_upper("HELLO 12"));
+    assert!(!is_upper("Hello"));
+    assert!(is_lower("οδος 12"));
+    assert!(!is_lower("ΟΔΟΣ"));
+    assert!(is_title("Hello World 12"));
+    assert!(!is_title("hello World"));
+    assert!(!is_title("ǄUNGLA"));
+    assert!(is_title("Οδος"));
+    for nothing_cased in ["12345", "日本語", "— !? —", ""] {
+        assert!(is_upper(nothing_cased) && is_lower(nothing_cased) && is_title(nothing_cased));
+    }
+}
+
+#[test]
 fn trim_takes_unicode_whitespace_off_both_ends() {
     assert_eq!(trim("  a b \r\n"), "a b");
     assert_eq!(trim("\u{3000}x\u{a0}"), "x");

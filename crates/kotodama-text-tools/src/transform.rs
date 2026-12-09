@@ -120,6 +120,34 @@ fn titlecase(letter: char, emit: &mut impl FnMut(&str) -> ControlFlow<()>) -> Co
     emit(titled)
 }
 
+/// Whether `text` is in uppercase already, so [`upper`] changes nothing.
+/// Compares a character at a time, so it allocates nothing.
+pub fn is_upper(text: &str) -> bool {
+    text.chars().flat_map(char::to_uppercase).eq(text.chars())
+}
+
+/// Whether `text` is in lowercase already, so [`lower`] changes nothing.
+/// Compares a character at a time, so it allocates nothing: a string's
+/// lowercase is its characters' but for a capital sigma, which changes
+/// either way.
+pub fn is_lower(text: &str) -> bool {
+    text.chars().flat_map(char::to_lowercase).eq(text.chars())
+}
+
+/// Whether `text` is in title case already, so [`title`] changes nothing.
+/// Compares as it writes, so it allocates nothing.
+pub fn is_title(text: &str) -> bool {
+    let mut rest = text;
+    let written = write_title(text, &mut |piece| match rest.strip_prefix(piece) {
+        Some(after) => {
+            rest = after;
+            ControlFlow::Continue(())
+        }
+        None => ControlFlow::Break(()),
+    });
+    written.is_continue() && rest.is_empty()
+}
+
 pub fn trim(text: &str) -> &str {
     text.trim()
 }
