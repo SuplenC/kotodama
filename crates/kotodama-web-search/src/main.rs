@@ -15,7 +15,8 @@
 //! ```toml
 //! [extensions.web-search]
 //! # Searched in this order. `{query}` is the query, percent-encoded, as in a
-//! # Quicklink. Unset: DuckDuckGo, Google and Wikipedia. Empty: addresses only,
+//! # Quicklink; each template here and below starts with `https://` or
+//! # `http://`. Unset: DuckDuckGo, Google and Wikipedia. Empty: addresses only,
 //! # and Search the web on text fails. Search the web on text uses the first.
 //! engines = [
 //!     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },

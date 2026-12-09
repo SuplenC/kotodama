@@ -510,7 +510,9 @@ Its Manifest's patterns send it only text that is one word of these shapes, so p
 [extensions.web-search]
 # Searched in this order. A template takes the query where `{query}` is,
 # percent-encoded, as a Quicklink's does, so a Quicklink's URL works here as
-# it is. These are the defaults; an empty list leaves only addresses, and
+# it is. Each template, here and below, starts with `https://` or `http://`:
+# one that doesn't, or has no `{query}`, is a problem, and is skipped for its
+# default. These are the defaults; an empty list leaves only addresses, and
 # Search the web on text then fails. Search the web on text uses the first.
 engines = [
     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },

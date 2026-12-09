@@ -97,7 +97,8 @@ pub fn default_engines() -> Vec<Engine> {
 }
 
 /// The `engines` setting: a list of `{ name, url }` tables, in the order
-/// their Results show. An entry of the wrong shape is logged and skipped;
+/// their Results show, each `url` a web page ([`is_web_page`]) with `{query}`.
+/// An entry of the wrong shape is logged and skipped;
 /// without the setting, or with no entry right, the defaults apply. An empty
 /// list turns searching off, leaving addresses.
 pub fn engines(table: &Table) -> Vec<Engine> {
@@ -135,10 +136,23 @@ fn engine(value: &Value) -> Result<Engine, &'static str> {
         _ => Err("needs `name` and `url` strings"),
     };
     let (name, url) = (string("name")?, string("url")?);
+    if !is_web_page(&url) {
+        return Err("`url` should start with http:// or https://");
+    }
     if !url.contains(url::PLACEHOLDER) {
         return Err("`url` has no {query} for the query");
     }
     Ok(Engine { name, url })
+}
+
+/// Whether the template `template` opens a web page. The opener takes anything else as a file,
+/// a program's URL or, for a template that starts with the text, an option of its own.
+fn is_web_page(template: &str) -> bool {
+    ["https://", "http://"].into_iter().any(|scheme| {
+        template
+            .get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    })
 }
 
 /// The Extension's settings, from its config table.
@@ -165,14 +179,15 @@ impl Config {
     }
 }
 
-/// The URL template the setting `key` holds, or `default` without one that has `{query}`.
+/// The URL template the setting `key` holds, or `default` without one that is a web page
+/// ([`is_web_page`]) with `{query}`.
 fn page<'a>(table: &'a Table, key: &str, default: &'a str) -> &'a str {
     match table.get(key) {
         None => default,
-        Some(Value::String(template)) if template.contains(url::PLACEHOLDER) => template,
+        Some(Value::String(template)) if is_web_page(template) && template.contains(url::PLACEHOLDER) => template,
         Some(_) => {
             config::warn(format_args!(
-                "`{key}` should be a URL with {{query}} where the text goes"
+                "`{key}` should be an http:// or https:// URL with {{query}} where the text goes"
             ));
             default
         }
