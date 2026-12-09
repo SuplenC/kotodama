@@ -74,10 +74,9 @@ pub fn is_plain_text(decoded: &str) -> bool {
     let mut chars = decoded.chars().peekable();
     while let Some(c) = chars.next() {
         let script = match c {
-            '\t' | '\n' => None,
-            '\r' if chars.peek() == Some(&'\n') => None,
             'A'..='Z' | 'a'..='z' => Some(tables.latin),
-            ' '..='~' => None,
+            '\t' | '\n' | ' '..='~' => None,
+            '\r' if chars.peek() == Some(&'\n') => None,
             _ if !in_ranges(&tables.plain, c) => return false,
             _ if c.is_alphabetic() => tables.script(c),
             _ => None,
