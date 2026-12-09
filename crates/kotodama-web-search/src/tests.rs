@@ -272,6 +272,97 @@ fn a_link_reading_is_titled_by_the_text_it_opens() {
 }
 
 #[test]
+fn a_link_readings_title_names_the_host_enter_goes_to_and_its_subtitle_the_whole_url() {
+    let cases = [
+        (
+            "https://accounts.google.com@evil.example/",
+            "Open evil.example",
+            "https://accounts.google.com@evil.example/",
+        ),
+        (
+            "https://me:secret@example.com:8443/x",
+            "Open example.com:8443",
+            "https://me:secret@example.com:8443/x",
+        ),
+        (
+            "https://google.com\\@evil.example/",
+            "Open google.com",
+            "https://google.com\\@evil.example/",
+        ),
+        (
+            "github.com/SuplenC/kotodama",
+            "Open github.com",
+            "https://github.com/SuplenC/kotodama",
+        ),
+        ("HTTP://Example.COM/A", "Open example.com", "HTTP://Example.COM/A"),
+        ("localhost:3000/api", "Open localhost:3000", "http://localhost:3000/api"),
+        ("пример.рф", "Open пример.рф", "https://пример.рф"),
+        (
+            "https://xn--e1afmkfd.xn--p1ai/",
+            "Open xn--e1afmkfd.xn--p1ai",
+            "https://xn--e1afmkfd.xn--p1ai/",
+        ),
+    ];
+
+    for (text, title, subtitle) in cases {
+        let reading = reading(text, None).unwrap_or_else(|| panic!("{text:?}"));
+
+        assert_eq!(reading.item.title, title, "{text:?}");
+        assert_eq!(reading.item.subtitle.as_deref(), Some(subtitle), "{text:?}");
+        assert_eq!(link_of(&reading), subtitle, "{text:?}");
+    }
+}
+
+/// A host that mixes scripts may pass for another: `аррӏе.com` is Cyrillic but for its
+/// top-level domain, and reads as `apple.com`.
+#[test]
+fn a_link_whose_host_mixes_scripts_or_is_missing_is_not_read() {
+    let texts = [
+        "аррӏе.com",
+        "https://gооgle.com/",
+        "https://apple.com@аррӏе.com/",
+        "пример.com",
+        "https://user@/x",
+    ];
+
+    for text in texts {
+        assert!(reading(text, None).is_none(), "{text:?}");
+    }
+}
+
+const BIDI_CONTROLS: &[char] = &[
+    '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    '\u{200E}', '\u{200F}',
+];
+
+/// A right-to-left override turns `exe.pdf` around to show as `fdp.exe`, so no title or subtitle
+/// may hold one.
+#[test]
+fn no_bidi_control_reaches_a_readings_title_or_subtitle() {
+    let dir = tempfile::tempdir().unwrap();
+
+    for &control in BIDI_CONTROLS {
+        let file = dir.path().join(format!("invoice{control}fdp.txt"));
+        std::fs::write(&file, "").unwrap();
+        let texts = [
+            format!("https://example.com/{control}gpj.exe"),
+            format!("https://exa{control}mple.com/"),
+            format!("example.com/{control}x"),
+            format!("{control}me@example.com"),
+            file.to_str().unwrap().to_owned(),
+        ];
+
+        for text in texts {
+            let Some(reading) = reading(&text, None) else { continue };
+            let subtitle = reading.item.subtitle.unwrap_or_default();
+
+            assert!(!reading.item.title.contains(BIDI_CONTROLS), "{text:?}");
+            assert!(!subtitle.contains(BIDI_CONTROLS), "{text:?}");
+        }
+    }
+}
+
+#[test]
 fn an_email_address_is_read_as_a_mail_to_start() {
     for &(text, address) in EMAILS {
         let reading = reading(text, None).unwrap_or_else(|| panic!("{text:?}"));
