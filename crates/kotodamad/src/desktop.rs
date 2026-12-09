@@ -652,6 +652,14 @@ mod linux {
                 },
             };
             queue.roundtrip(&mut state).map_err(|err| err.to_string())?;
+            // A highlight counts as a change only from here on: what stood
+            // at the bind is none. The line tells when that is, and nothing
+            // of the text.
+            if state.primary.changes.is_some()
+                && let Ok(data) = &data
+            {
+                log::debug!("following the primary selection through {}", data.protocol());
+            }
             Ok(Client {
                 queue,
                 state,
