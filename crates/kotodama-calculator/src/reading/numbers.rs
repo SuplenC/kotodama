@@ -8,8 +8,9 @@
 //!   narrow no-break or thin space between digits groups a number's thousands, as spreadsheets and
 //!   web pages write them in Polish or French, and never separates two numbers.
 //! - What is not a list though it is numbers alone, as it identifies something rather than adds up:
-//!   - a phone number on one line, as `+48 123 456 789`: its first number carries a `+` and the
-//!     others no sign. A column whose first number carries a `+` is a list of amounts;
+//!   - a phone number, as `+48 123 456 789`, even wrapped over two lines: its first number carries
+//!     a `+` and the others no sign. A column, one number to a line, is a list of amounts though
+//!     its first number carries a `+`;
 //!   - a number written with a leading zero, a code and not an amount: `022 123 45 67`;
 //!   - unsigned whole numbers laid out as a card or account number is, separated by ASCII spaces
 //!     alone: at least four of four digits with only the first and the last perhaps shorter, as
@@ -134,11 +135,20 @@ pub fn read(text: &str, separator: DecimalSeparator) -> Option<List> {
     }
     let mut list = list.filter(|list| list.count >= 2)?;
     let one_line = !text.trim().contains(['\n', '\r']);
-    if (one_line && first_plus && !others_signed) || card_like(text) {
+    if (!column(text) && first_plus && !others_signed) || card_like(text) {
         return None;
     }
     list.written_as_sum &= !commas && one_line;
     Some(list)
+}
+
+/// Whether `text` is a column: more than one line, and one number to each.
+fn column(text: &str) -> bool {
+    let mut lines = text
+        .split(['\n', '\r'])
+        .map(|line| words(line).count())
+        .filter(|&count| count > 0);
+    lines.next() == Some(1) && lines.next() == Some(1) && lines.all(|count| count == 1)
 }
 
 /// The words of `text`: what whitespace other than a grouping space

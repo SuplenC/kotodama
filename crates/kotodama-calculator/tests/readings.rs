@@ -307,6 +307,13 @@ fn a_column_whose_first_number_carries_a_plus_is_a_list_and_not_a_phone_number()
 }
 
 #[test]
+fn a_phone_number_wrapped_over_two_lines_reads_as_nothing() {
+    for text in ["+48 123\n456 789", "+48 123 456\r\n789", "+48\n123 456 789"] {
+        assert!(read(text).is_none(), "{text:?}");
+    }
+}
+
+#[test]
 fn an_expression_over_a_thousand_bytes_reads_as_nothing() {
     let longest = format!("1 +{}1", " ".repeat(996));
     let longer = format!("1 +{}1", " ".repeat(997));
