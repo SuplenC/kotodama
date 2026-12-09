@@ -492,19 +492,36 @@ A query that looks like an address opens it from the top row, "Open example.com"
 
 A port and a path may follow. `foo.bar baz`, `3.14`, `main.rs`, `Cargo.toml`, `localhost` and plain words are not addresses; any of them typed with `https://` is.
 
+Highlight text in another window and open the menu, and it reads three sorts of Selected text, each a Reading that opens on Enter and copies on its second Action:
+
+| Highlighted | First row | Enter opens | Copy link, address or path copies |
+|---|---|---|---|
+| an address, as above, such as `example.com` | Open example.com | `https://example.com` | `https://example.com` |
+| an email address, such as `me@example.com` or `mailto:me@example.com` | Email me@example.com | `mailto:me@example.com` | `me@example.com` |
+| a path that exists, from `/` or `~/`, such as `~/notes.md` | Open ~/notes.md | the file or folder | `/home/you/notes.md` |
+
+Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it, and a path costs one `stat`. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: Search the web, with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; Translate; and Define. Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
+
 ```toml
 [extensions.web-search]
 # Searched in this order. A template takes the query where `{query}` is,
 # percent-encoded, as a Quicklink's does, so a Quicklink's URL works here as
-# it is. These are the defaults; an empty list leaves only addresses.
+# it is. These are the defaults; an empty list leaves only addresses, and
+# Search the web on text then fails. Search the web on text uses the first.
 engines = [
     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },
     { name = "Google", url = "https://www.google.com/search?q={query}" },
     { name = "Wikipedia", url = "https://en.wikipedia.org/w/index.php?search={query}" },
 ]
+# What Translate and Define open, with the text where `{query}` is and the
+# locale's language (`LC_ALL`, `LC_MESSAGES` or `LANG`; `en` under `C`) where
+# `{language}` is. These are the defaults: Google Translate from the language
+# it detects into yours, and the English Wiktionary.
+translate = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate"
+define = "https://en.wiktionary.org/w/index.php?search={query}"
 ```
 
-It is a Live query Extension whose `manifest.toml` sets `fallback = true` under `[live_query]`, with a debounce of 0 so it may answer with an address. Its triggers send it what may be an address on any keystroke; anything else it is sent only when the rows aren't full, so a keystroke whose real matches fill the rows costs nothing. It does no network calls. Its `manifest.toml` runs `./kotodama-web-search`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/web-search/`.
+It is a Live query Extension whose `manifest.toml` sets `fallback = true` under `[live_query]`, with a debounce of 0 so it may answer with an address, and signs up for the Selected text under `[selected_text]`. Its triggers send it what may be an address on any keystroke; anything else it is sent only when the rows aren't full, so a keystroke whose real matches fill the rows costs nothing. It does no network calls. Its `manifest.toml` runs `./kotodama-web-search`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/web-search/`.
 
 ### AI
 

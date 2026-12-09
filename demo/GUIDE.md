@@ -186,6 +186,12 @@ DuckDuckGo for …", Google and Wikipedia: type something nothing matches, such
 as `wayland compositors`. A query that looks like an address, such as
 `example.com` or `localhost:8080`, opens it from the top row.
 
+Highlight a link, an email address or a path that exists in another window,
+then open the menu: the first row opens it, and its second Action copies it.
+Highlight anything else and Enter on its row searches the web; Translate and
+Define are in its Action panel, and typing `translate` or `define` puts them on
+Enter.
+
 ## AI
 
 Start the demo with your Claude API key (`ANTHROPIC_API_KEY=sk-ant-... just

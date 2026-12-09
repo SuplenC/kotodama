@@ -177,7 +177,10 @@ fn no_setting_gives_the_defaults_and_an_empty_list_none() {
 
 const EMAILS: &[(&str, &str)] = &[
     ("me@example.com", "me@example.com"),
-    ("  first.last+tag@mail.example.co.uk\n", "first.last+tag@mail.example.co.uk"),
+    (
+        "  first.last+tag@mail.example.co.uk\n",
+        "first.last+tag@mail.example.co.uk",
+    ),
     ("MAILTO:me@example.com", "me@example.com"),
     ("x_y-z@żółw.pl", "x_y-z@żółw.pl"),
 ];
@@ -349,7 +352,10 @@ fn every_readings_sort_is_one_the_menu_knows() {
 fn selected_text_patterns() -> Vec<regex::Regex> {
     let manifest = kotodama_protocol::Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
     let patterns = manifest.selected_text.unwrap().patterns;
-    patterns.iter().map(|pattern| regex::Regex::new(pattern).unwrap()).collect()
+    patterns
+        .iter()
+        .map(|pattern| regex::Regex::new(pattern).unwrap())
+        .collect()
 }
 
 /// The Daemon sends the Selected text only when a pattern matches, so the
@@ -357,11 +363,12 @@ fn selected_text_patterns() -> Vec<regex::Regex> {
 #[test]
 fn the_manifest_patterns_send_every_link_email_and_path() {
     let patterns = selected_text_patterns();
-    let texts = ADDRESSES
-        .iter()
-        .chain(EMAILS)
-        .map(|&(text, _)| text)
-        .chain(["/", "/etc/hosts", "~/Documents/plan.txt", " ~/a.txt\n"]);
+    let texts = ADDRESSES.iter().chain(EMAILS).map(|&(text, _)| text).chain([
+        "/",
+        "/etc/hosts",
+        "~/Documents/plan.txt",
+        " ~/a.txt\n",
+    ]);
 
     for text in texts {
         assert!(patterns.iter().any(|pattern| pattern.is_match(text)), "{text:?}");

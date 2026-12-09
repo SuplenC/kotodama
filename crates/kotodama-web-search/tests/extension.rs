@@ -199,7 +199,10 @@ fn the_selected_text_is_read_as_a_link_an_email_or_a_path() {
     let path = read(&mut web, 3, file.to_str().unwrap());
 
     assert_eq!(link.len(), 1);
-    assert_eq!((link[0].sort.as_str(), link[0].item.title.as_str()), ("link", "Open example.com"));
+    assert_eq!(
+        (link[0].sort.as_str(), link[0].item.title.as_str()),
+        ("link", "Open example.com")
+    );
     assert_eq!(email.len(), 1);
     assert_eq!(email[0].sort, "email");
     assert_eq!(
@@ -255,7 +258,10 @@ fn enter_on_a_reading_opens_it_and_its_second_action_copies_it() {
     let copied_email = web.outcome(5, |_| false);
 
     assert_eq!(opened, "https://example.com/żółw\n");
-    assert_eq!(copied, Outcome::Copy(Clipboard::Text("https://example.com/żółw".into())));
+    assert_eq!(
+        copied,
+        Outcome::Copy(Clipboard::Text("https://example.com/żółw".into()))
+    );
     assert_eq!(copied_email, Outcome::Copy(Clipboard::Text("me@example.com".into())));
 }
 

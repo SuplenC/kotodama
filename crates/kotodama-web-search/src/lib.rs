@@ -1,11 +1,16 @@
 //! Web search: for a query, a Result searching each configured engine for it and, if the query
-//! looks like an address, one opening it, marked as the answer.
+//! looks like an address, one opening it, marked as the answer; for the Selected text, a Reading
+//! of the link, email address or path it is; and on plain text, a search, a translation and a
+//! definition.
 //!
 //! # Owns
 //!
-//! - The `engines` setting and the default engines.
+//! - The settings: `engines` and the default engines, and the `translate` and `define` pages.
 //! - What counts as an address, and the scheme it opens with.
-//! - The Live query results for a query, and the command an Action on one runs.
+//! - What counts as an email address or a path, and the Reading of each.
+//! - The language pages are asked for, from the locale.
+//! - The Live query results for a query, and what an Action on one of its Items or on plain text
+//!   does.
 //!
 //! # Not here
 //!
@@ -13,9 +18,14 @@
 //! - Filling a URL template and the opener it runs: [`kotodama_extension::url`], shared with
 //!   Quicklinks.
 //! - Which queries the Extension is asked and where its Results rank: the Daemon's
-//!   `Daemon::add_fallbacks`.
+//!   `Daemon::add_fallbacks`; which Selected text it is sent, its Manifest's patterns.
 
 #![forbid(unsafe_code)]
+
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::path::PathBuf;
 
 use kotodama_extension::config;
 use kotodama_extension::url;
@@ -25,12 +35,34 @@ use kotodama_protocol::Item;
 use kotodama_protocol::ItemKind;
 use kotodama_protocol::ItemRef;
 use kotodama_protocol::LiveResult;
+use kotodama_protocol::Reading;
 use kotodama_protocol::Table;
 use kotodama_protocol::Value;
 
-/// The one Action of every Item: opens its URL.
+/// The one Action of every Live result, and a Reading's primary: opens its URL, or a Reading's
+/// path.
 pub const OPEN: &str = "open";
+/// A Reading's second Action: copies what it read, made whole, as a URL with its scheme.
+pub const COPY: &str = "copy";
+/// The Action on plain text that searches the first engine for it.
+pub const SEARCH: &str = "search";
+/// The Action on plain text that opens the `translate` page for it.
+pub const TRANSLATE: &str = "translate";
+/// The Action on plain text that opens the `define` page for it.
+pub const DEFINE: &str = "define";
+/// The placeholder the `translate` and `define` pages take the locale's language in.
+pub const LANGUAGE: &str = "{language}";
+/// The language pages are asked for when the locale names none, as `C` does.
+pub const DEFAULT_LANGUAGE: &str = "en";
+/// Google Translate, from the language it detects into the locale's.
+pub const DEFAULT_TRANSLATE: &str = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate";
+/// The English Wiktionary, which goes straight to a word's entry, and searches for anything else.
+pub const DEFAULT_DEFINE: &str = "https://en.wiktionary.org/w/index.php?search={query}";
+/// The most characters of plain text put in a URL. Google Translate takes no more, and the
+/// encoded URL stays far below the 128 kB the kernel allows one argument of a program it starts.
+pub const MAX_QUERY_CHARS: usize = 5000;
 const ICON: &str = "web-browser";
+const MAILTO: &str = "mailto:";
 /// The longest label a domain name may have (RFC 1035).
 const MAX_LABEL: usize = 63;
 
@@ -104,6 +136,66 @@ fn engine(value: &Value) -> Result<Engine, &'static str> {
         return Err("`url` has no {query} for the query");
     }
     Ok(Engine { name, url })
+}
+
+/// The Extension's settings, from its config table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// The `engines` setting; a search on plain text uses the first.
+    pub engines: Vec<Engine>,
+    /// The `translate` page, with the language filled in and `{query}` where the text goes.
+    pub translate: String,
+    /// The `define` page, with the language filled in and `{query}` where the text goes.
+    pub define: String,
+}
+
+impl Config {
+    /// The settings in `table`, the pages asking for `language`. A setting that can't be read
+    /// is logged, and its default applies.
+    #[must_use]
+    pub fn read(table: &Table, language: &str) -> Self {
+        Config {
+            engines: engines(table),
+            translate: page(table, TRANSLATE, DEFAULT_TRANSLATE).replace(LANGUAGE, language),
+            define: page(table, DEFINE, DEFAULT_DEFINE).replace(LANGUAGE, language),
+        }
+    }
+}
+
+/// The URL template the setting `key` holds, or `default` without one that has `{query}`.
+fn page<'a>(table: &'a Table, key: &str, default: &'a str) -> &'a str {
+    match table.get(key) {
+        None => default,
+        Some(Value::String(template)) if template.contains(url::PLACEHOLDER) => template,
+        Some(_) => {
+            config::warn(format_args!(
+                "`{key}` should be a URL with {{query}} where the text goes"
+            ));
+            default
+        }
+    }
+}
+
+/// The language of the locale messages are in: the first of `LC_ALL`, `LC_MESSAGES` and `LANG`
+/// that is set and not empty, read by [`language`].
+pub fn system_language() -> String {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|var| env::var(var).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    language(&locale)
+}
+
+/// The ISO 639 language code a POSIX locale name starts with, such as `pl` for `pl_PL.UTF-8`, or
+/// [`DEFAULT_LANGUAGE`] for one that names none, as `C` and `POSIX` do.
+pub fn language(locale: &str) -> String {
+    let code = locale.split(['_', '.', '@']).next().unwrap_or_default();
+    if (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphabetic()) {
+        code.to_ascii_lowercase()
+    } else {
+        DEFAULT_LANGUAGE.to_owned()
+    }
 }
 
 /// The address `query` names, ready to open, if it looks like one:
@@ -263,6 +355,175 @@ pub fn command(action: &str, item: &ItemRef) -> Option<Vec<String>> {
         (ItemKind::Url { url }, OPEN) => Some(url::opener(url)),
         _ => None,
     }
+}
+
+/// One sort of [`Reading`] this Extension gives.
+struct Sort {
+    /// Its name among `READING_SORTS`.
+    name: &'static str,
+    /// Its Item's id: the same for every text, so it never holds one.
+    id: &'static str,
+    icon: &'static str,
+    keywords: [&'static str; 2],
+    /// The title of [`COPY`].
+    copy: &'static str,
+}
+
+const LINK: Sort = Sort {
+    name: "link",
+    id: "reading:link",
+    icon: ICON,
+    keywords: ["link", "url"],
+    copy: "Copy link",
+};
+const EMAIL: Sort = Sort {
+    name: "email",
+    id: "reading:email",
+    icon: "mail-message-new",
+    keywords: ["email", "mail"],
+    copy: "Copy address",
+};
+const PATH: Sort = Sort {
+    name: "path",
+    id: "reading:path",
+    icon: "document-open",
+    keywords: ["path", "file"],
+    copy: "Copy path",
+};
+
+/// The Reading of the Selected text `text`, if it is one address ([`address`]), one email
+/// address, or one path that exists, absolute or in `home` after `~/`. Each opens on Enter; its
+/// subtitle is what opens.
+///
+/// A path costs one `stat`, and nothing else touches the disk or the network.
+pub fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
+    let text = text.trim();
+    if let Some(url) = address(text) {
+        return Some(read_as(
+            &LINK,
+            ItemKind::Url { url: url.clone() },
+            format!("Open {text}"),
+            url,
+        ));
+    }
+    if let Some(address) = email(text) {
+        let url = format!("{MAILTO}{address}");
+        return Some(read_as(
+            &EMAIL,
+            ItemKind::Url { url: url.clone() },
+            format!("Email {address}"),
+            url,
+        ));
+    }
+    let path = path(text, home)?;
+    let shown = path.to_str()?.to_owned();
+    // One `stat`, following a link as the opener does.
+    let kind = if fs::metadata(&path).ok()?.is_dir() {
+        ItemKind::Folder { path }
+    } else {
+        ItemKind::File { path }
+    };
+    Some(read_as(&PATH, kind, format!("Open {text}"), shown))
+}
+
+fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Reading {
+    Reading {
+        sort: sort.name.to_owned(),
+        item: Item {
+            id: sort.id.to_owned(),
+            kind,
+            identity: None,
+            title,
+            subtitle: Some(subtitle),
+            icon: Some(sort.icon.into()),
+            names: Vec::new(),
+            keywords: sort.keywords.map(str::to_owned).into(),
+            actions: vec![Action::new(OPEN, "Open"), Action::new(COPY, sort.copy).keywords([COPY])],
+            hidden: false,
+            app_only: false,
+            weak_keywords: Vec::new(),
+            yields: false,
+        },
+    }
+}
+
+/// The email address `text` is, without a `mailto:` before it: a local part of ASCII letters,
+/// digits, `.`, `_`, `+` and `-`, neither starting nor ending with a dot, then a domain name whose
+/// top-level domain is two letters or more. Its characters need no encoding after `mailto:`.
+fn email(text: &str) -> Option<&str> {
+    let address = match text.get(..MAILTO.len()) {
+        Some(scheme) if scheme.eq_ignore_ascii_case(MAILTO) => &text[MAILTO.len()..],
+        _ => text,
+    };
+    let (local, domain) = address.split_once('@')?;
+    let local_ok = !local.is_empty()
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
+    let (rest, tld) = domain.rsplit_once('.')?;
+    let domain_ok = tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic) && rest.split('.').all(is_label);
+    (local_ok && domain_ok).then_some(address)
+}
+
+/// The absolute path `text` names, if it is one word that starts with `/`, or with `~/` and
+/// there is a `home`.
+fn path(text: &str, home: Option<&Path>) -> Option<PathBuf> {
+    if text.contains(char::is_whitespace) {
+        return None;
+    }
+    if let Some(rest) = text.strip_prefix("~/") {
+        return Some(home?.join(rest));
+    }
+    text.starts_with('/').then(|| PathBuf::from(text))
+}
+
+/// What an Action does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// Starts this command, and the menu closes.
+    Launch(Vec<String>),
+    /// Puts this on the clipboard, and the menu closes.
+    Copy(String),
+    /// A search with the `engines` setting empty, which turns searching off.
+    NoEngine,
+}
+
+/// What `action` on `item` does, if it is one of ours: one of a Live result or a Reading, or of
+/// the Actions on plain text, which take the text's first [`MAX_QUERY_CHARS`] characters.
+pub fn run(action: &str, item: &ItemRef, config: &Config) -> Option<Run> {
+    if let Some(argv) = command(action, item) {
+        return Some(Run::Launch(argv));
+    }
+    let run = match (&item.kind, action) {
+        (ItemKind::File { path } | ItemKind::Folder { path }, OPEN) if item.id == PATH.id => {
+            Run::Launch(url::opener(path.to_str()?))
+        }
+        (ItemKind::Url { url }, COPY) if item.id == LINK.id => Run::Copy(url.clone()),
+        (ItemKind::Url { url }, COPY) if item.id == EMAIL.id => Run::Copy(url.strip_prefix(MAILTO)?.to_owned()),
+        (ItemKind::File { path } | ItemKind::Folder { path }, COPY) if item.id == PATH.id => {
+            Run::Copy(path.to_str()?.to_owned())
+        }
+        (ItemKind::Text { text }, SEARCH) => match config.engines.first() {
+            Some(engine) => Run::Launch(open_page(&engine.url, text)),
+            None => Run::NoEngine,
+        },
+        (ItemKind::Text { text }, TRANSLATE) => Run::Launch(open_page(&config.translate, text)),
+        (ItemKind::Text { text }, DEFINE) => Run::Launch(open_page(&config.define, text)),
+        _ => return None,
+    };
+    Some(run)
+}
+
+/// The command that opens `template` filled with `text`, trimmed and cut to [`MAX_QUERY_CHARS`].
+fn open_page(template: &str, text: &str) -> Vec<String> {
+    let text = text.trim();
+    let text = match text.char_indices().nth(MAX_QUERY_CHARS) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    };
+    url::opener(&url::fill(template, text))
 }
 
 #[cfg(test)]
