@@ -698,6 +698,40 @@ fn the_actions_on_text_are_no_actions_of_other_kinds() {
     assert_eq!(run("upper", &text("x"), &config), None);
 }
 
+/// Each character that means something in a URL, or to the template, goes in encoded, so the
+/// text can't end the query, add a parameter or be filled in again.
+#[test]
+fn the_text_goes_whole_and_encoded_into_each_page() {
+    let config = Config::read(&Table::new(), "en");
+    let cases = [
+        ("c# x", "c%23%20x"),
+        ("1+1", "1%2B1"),
+        ("100%", "100%25"),
+        ("%20", "%2520"),
+        ("a\nb", "a%0Ab"),
+        ("x {query} y", "x%20%7Bquery%7D%20y"),
+        ("a&b=c?d", "a%26b%3Dc%3Fd"),
+    ];
+
+    for (given, encoded) in cases {
+        assert_eq!(
+            opened(run(SEARCH, &text(given), &config)),
+            format!("https://duckduckgo.com/?q={encoded}"),
+            "{given:?}"
+        );
+        assert_eq!(
+            opened(run(TRANSLATE, &text(given), &config)),
+            format!("https://translate.google.com/?sl=auto&tl=en&text={encoded}&op=translate"),
+            "{given:?}"
+        );
+        assert_eq!(
+            opened(run(DEFINE, &text(given), &config)),
+            format!("https://en.wiktionary.org/w/index.php?search={encoded}"),
+            "{given:?}"
+        );
+    }
+}
+
 #[test]
 fn a_long_text_is_cut_before_it_goes_in_a_url() {
     let config = Config::read(&table(r#"define = "https://x.example/{query}""#), "en");
