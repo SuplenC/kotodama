@@ -1280,6 +1280,33 @@ fn a_row_made_from_a_reading_prints_nothing_of_its_item_but_its_kind() {
 }
 
 #[test]
+fn a_row_made_from_a_link_reading_prints_its_kinds_name_alone() {
+    let row = ShownResult {
+        extension: "links".into(),
+        item: Item {
+            id: "open".into(),
+            kind: ItemKind::Url {
+                url: "https://example.com/highlighted".into(),
+            },
+            title: "Open link".into(),
+            ..items()[0].clone()
+        },
+        contributed: Vec::new(),
+        highlights: Vec::new(),
+        alias: None,
+        unavailable: None,
+        primary: None,
+    };
+
+    let printed = [format!("{row:?}"), format!("{row:#?}")];
+
+    for printed in printed {
+        assert!(!printed.contains("example.com"), "{printed}");
+        assert!(printed.contains("url"), "{printed}");
+    }
+}
+
+#[test]
 fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
     let item = Item {
         id: "selected-text".into(),
