@@ -13,6 +13,7 @@ use wayland_client::protocol::wl_seat;
 use super::DataControl;
 use super::DataControlHandler;
 use super::Offer;
+use super::PrimaryOffer;
 use crate::testing::compositor::Compositor;
 use crate::testing::compositor::Source;
 
@@ -22,7 +23,7 @@ use crate::testing::compositor::Source;
 struct Told {
     selections: Vec<Vec<String>>,
     primaries: Vec<Option<Vec<String>>>,
-    kept: Option<Offer>,
+    kept: Option<PrimaryOffer>,
     keeps: bool,
 }
 
@@ -43,7 +44,7 @@ impl DataControlHandler for Keeper {
         self.0.selections.push(mimes);
     }
 
-    fn primary_selected(&mut self, offer: Option<Offer>, mimes: Vec<String>) {
+    fn primary_selected(&mut self, offer: Option<PrimaryOffer>, mimes: Vec<String>) {
         self.0.primaries.push(offer.is_some().then_some(mimes));
         if self.0.keeps {
             self.0.kept = offer;

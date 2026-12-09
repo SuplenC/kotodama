@@ -299,7 +299,7 @@ mod linux {
     use kotodama_extension::wayland::DataControl;
     use kotodama_extension::wayland::DataControlHandler;
     use kotodama_extension::wayland::Display;
-    use kotodama_extension::wayland::Offer;
+    use kotodama_extension::wayland::PrimaryOffer;
     use kotodama_protocol::Clipboard;
     use rustix::event::PollFd;
     use rustix::event::PollFlags;
@@ -786,13 +786,13 @@ mod linux {
         /// The compositor announced what stood when data-control was bound.
         bound: bool,
         /// The newest offer with text, and the type to read it as.
-        held: Option<(Offer, &'static str)>,
+        held: Option<(PrimaryOffer, &'static str)>,
     }
 
     impl Primary {
         /// The primary selection changed to `offer`, offered as `mimes`, or
         /// was cleared, at `now`.
-        fn announced(&mut self, offer: Option<Offer>, mimes: &[String], now: Instant) {
+        fn announced(&mut self, offer: Option<PrimaryOffer>, mimes: &[String], now: Instant) {
             self.held = None;
             let standing = !std::mem::replace(&mut self.bound, true);
             let Some(changes) = &self.changes else {
@@ -820,7 +820,7 @@ mod linux {
     }
 
     impl DataControlHandler for State {
-        fn primary_selected(&mut self, offer: Option<Offer>, mimes: Vec<String>) {
+        fn primary_selected(&mut self, offer: Option<PrimaryOffer>, mimes: Vec<String>) {
             self.primary.announced(offer, &mimes, Instant::now());
         }
     }
