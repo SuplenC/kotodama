@@ -1,17 +1,29 @@
-//! Typing and pasting into the focused window over Wayland. Text is typed
-//! through the virtual-keyboard protocol with a keymap made for it, as `wtype`
-//! does, so any character can be typed whatever the user's layout. A copy
-//! sets the clipboard through ext-data-control, or wlr-data-control on a
-//! compositor that has only that (`kotodama_extension::wayland`, shared with
-//! the clipboard Extension); a paste does, then sends Ctrl+V, or Ctrl+Shift+V,
-//! or types the text instead, as `[desktop] paste` says.
+//! Typing and pasting into the focused window over Wayland, and watching the
+//! primary selection for the Selected text. Text is typed through the
+//! virtual-keyboard protocol with a keymap made for it, as `wtype` does, so
+//! any character can be typed whatever the user's layout. A copy sets the
+//! clipboard through ext-data-control, or wlr-data-control on a compositor
+//! that has only that (`kotodama_extension::wayland`, shared with the
+//! clipboard Extension); a paste does, then sends Ctrl+V, or Ctrl+Shift+V, or
+//! types the text instead, as `[desktop] paste` says.
 //!
-//! The Wayland connection lives on a thread of its own, opened on the first
-//! request, and stays open: the Daemon must keep serving the clipboard it set
-//! until something else takes it. The compositor is found without
-//! `WAYLAND_DISPLAY` too (`kotodama_extension::wayland::Display`), so a Daemon
-//! started before the compositor's environment reached it still types; a
-//! request that finds no compositor fails, and the next one tries again.
+//! The Wayland connection lives on a thread of its own and stays open: the
+//! Daemon must keep serving the clipboard it set until something else takes
+//! it. It opens on the first request, or, while the Daemon watches the
+//! primary selection, as soon as the compositor is there, waited for on a
+//! thread of its own. The compositor is found without `WAYLAND_DISPLAY` too
+//! (`kotodama_extension::wayland::Display`), so a Daemon started before the
+//! compositor's environment reached it still types; a request that finds no
+//! compositor fails, and the next one tries again.
+//!
+//! While watched, each change of the primary selection is noted by its time
+//! alone, in `selected_text::Changes`, and its offer is held unread, the one
+//! before it destroyed. What stood when data-control was bound is no change:
+//! the compositor announces it to every client that binds, and it may be
+//! hours old. An offer that a password manager marked, or that has no text,
+//! is noted as nothing. The text is read only when the Daemon asks, as a
+//! plain open finds a fresh change: through a pipe, until the source closes
+//! it, has written over `selected_text::MAX_BYTES`, or the deadline passes.
 //!
 //! Keys wait `[desktop] settle_ms` after the menu closes before they go out. The window
 //! that gets the keyboard back may not take keys at once: `QtWayland` makes a
@@ -25,7 +37,8 @@
 //!
 //! # Owns
 //!
-//! - [`Wayland`]: the thread that types, pastes and copies, and its connection.
+//! - [`Wayland`]: the thread that types, pastes, copies and follows the primary selection, and its
+//!   connection.
 //! - [`Keymap`]: the keymap that lets any character be typed.
 //! - Launching a Quicklink's command.
 //!
@@ -33,17 +46,25 @@
 //!
 //! - Finding the compositor and data-control: `kotodama_extension::wayland`.
 //! - When output goes out, after the menus close: `daemon/front_ends.rs`.
+//! - When the primary selection is read, and what is kept of it: `selected_text.rs`,
+//!   `daemon/selected_text.rs`.
 
 use std::fmt::Write as _;
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 use std::time::Instant;
 
 use kotodama_extension::Chain;
 
 use crate::daemon::Desktop;
+use crate::daemon::Event;
 use crate::daemon::Output;
 use crate::engine::DesktopSettings;
 use crate::host::spawn;
+#[cfg(target_os = "linux")]
+use crate::selected_text::Changes;
 
 /// The keymap a virtual keyboard uploads to type some text: one key per
 /// distinct character, so the keymap stays small.
@@ -135,17 +156,67 @@ fn notify(summary: String, body: String) {
     });
 }
 
-/// Types, pastes and copies on the Wayland display in `WAYLAND_DISPLAY`.
-#[derive(Debug, Default)]
+/// Types, pastes and copies on the compositor's display, and follows its
+/// primary selection.
+#[derive(Debug)]
 pub struct Wayland {
     #[cfg(target_os = "linux")]
     worker: Option<linux::Worker>,
+    #[cfg(target_os = "linux")]
+    display: kotodama_extension::wayland::Display,
+    /// Where the answers to reads of the primary selection go.
+    #[cfg(target_os = "linux")]
+    events: Sender<Event>,
     settings: DesktopSettings,
 }
 
 impl Wayland {
-    pub fn new() -> Self {
-        Wayland::default()
+    /// On the display in `WAYLAND_DISPLAY`, else the compositor's socket in
+    /// the runtime directory, answering reads to `events`.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(unused_variables, reason = "only Linux has Wayland")
+    )]
+    pub fn new(events: Sender<Event>) -> Self {
+        Wayland {
+            #[cfg(target_os = "linux")]
+            worker: None,
+            #[cfg(target_os = "linux")]
+            display: kotodama_extension::wayland::Display::from_env(),
+            #[cfg(target_os = "linux")]
+            events,
+            settings: DesktopSettings::default(),
+        }
+    }
+
+    /// On `display`, answering reads to `events`.
+    #[cfg(all(test, target_os = "linux"))]
+    fn on(display: kotodama_extension::wayland::Display, events: Sender<Event>) -> Self {
+        Wayland {
+            display,
+            ..Wayland::new(events)
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Wayland {
+    /// Hands `request` to the thread, starting it first if need be. False
+    /// when there is no thread to take it.
+    fn send(&mut self, request: linux::Request) -> bool {
+        if self.worker.is_none() {
+            self.worker = linux::Worker::start(self.display.clone(), self.events.clone())
+                .map_err(|err| log::error!("can't type, paste or follow the primary selection: {err}"))
+                .ok();
+        }
+        let Some(worker) = &self.worker else {
+            return false;
+        };
+        if worker.send(request) {
+            return true;
+        }
+        self.worker = None;
+        false
     }
 }
 
@@ -164,15 +235,19 @@ impl Desktop for Wayland {
     }
 
     fn output(&mut self, output: Output) {
-        if self.worker.is_none() {
-            self.worker = linux::Worker::start()
-                .map_err(|err| log::error!("can't type or paste: {err}"))
-                .ok();
+        self.send(linux::Request::Output(output, Instant::now(), self.settings));
+    }
+
+    fn watch_selection(&mut self, changes: Option<Arc<Changes>>) {
+        if changes.is_none() && self.worker.is_none() {
+            return;
         }
-        if let Some(worker) = &self.worker
-            && !worker.send(output, self.settings)
-        {
-            self.worker = None;
+        self.send(linux::Request::Watch(changes));
+    }
+
+    fn read_selection(&mut self, id: u64, deadline: Instant) {
+        if !self.send(linux::Request::Read { id, deadline }) {
+            let _ = self.events.send(Event::SelectedText { id, text: None });
         }
     }
 }
@@ -199,9 +274,12 @@ impl Desktop for Wayland {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs::File;
+    use std::io;
+    use std::io::Read as _;
     use std::io::Write;
     use std::os::fd::AsFd;
     use std::os::fd::OwnedFd;
+    use std::sync::Arc;
     use std::sync::mpsc;
     use std::sync::mpsc::Receiver;
     use std::sync::mpsc::Sender;
@@ -209,12 +287,17 @@ mod linux {
     use std::time::Duration;
     use std::time::Instant;
 
+    use kotodama_extension::mime;
     use kotodama_extension::wayland::DataControl;
     use kotodama_extension::wayland::DataControlHandler;
     use kotodama_extension::wayland::Display;
+    use kotodama_extension::wayland::Offer;
     use kotodama_protocol::Clipboard;
     use rustix::event::PollFd;
     use rustix::event::PollFlags;
+    use rustix::event::Timespec;
+    use rustix::io::Errno;
+    use rustix::pipe::PipeFlags;
     use wayland_client::Connection;
     use wayland_client::Dispatch;
     use wayland_client::EventQueue;
@@ -233,12 +316,26 @@ mod linux {
     use super::Output;
     use super::SHIFT;
     use super::settle_left;
+    use crate::daemon::Event;
     use crate::engine::DesktopSettings;
     use crate::engine::Paste;
     use crate::host::spawn;
+    use crate::selected_text::Changes;
+    use crate::selected_text::MAX_BYTES;
+    use crate::selected_text::Text;
 
-    /// What to do, when the Daemon asked, once the menu had closed, and how.
-    type Request = (Output, Instant, DesktopSettings);
+    /// What the Daemon asks of the thread.
+    pub enum Request {
+        /// Do this, asked at that moment, once the menu had closed, and how.
+        Output(Output, Instant, DesktopSettings),
+        /// Note the primary selection's changes there until told otherwise, or stop.
+        Watch(Option<Arc<Changes>>),
+        /// Read the primary selection held for the read `id`, until
+        /// `deadline`.
+        Read { id: u64, deadline: Instant },
+        /// The compositor turned up, waited for while watching.
+        Connected(Connection),
+    }
 
     /// The handle the Daemon holds: requests go down a channel, and a byte
     /// down a pipe wakes the thread, which also waits on the Wayland socket.
@@ -249,67 +346,164 @@ mod linux {
     }
 
     impl Worker {
-        pub fn start() -> Result<Self, String> {
-            let (wake_rx, wake) = rustix::pipe::pipe().map_err(|err| err.to_string())?;
+        pub fn start(display: Display, events: Sender<Event>) -> Result<Self, String> {
+            let (wake_rx, wake) = rustix::pipe::pipe_with(PipeFlags::CLOEXEC).map_err(|err| err.to_string())?;
             let (requests, inbox) = mpsc::channel();
-            spawn("desktop".into(), move || run(&inbox, &wake_rx));
+            let waker = Waker {
+                requests: requests.clone(),
+                wake: wake.try_clone().map_err(|err| err.to_string())?,
+            };
+            spawn("desktop".into(), move || {
+                Thread {
+                    display,
+                    events,
+                    waker,
+                    client: None,
+                    watching: None,
+                    waiting: false,
+                }
+                .run(&inbox, &wake_rx);
+            });
             Ok(Worker { requests, wake })
         }
 
         /// False once the thread has stopped.
-        pub fn send(&self, output: Output, settings: DesktopSettings) -> bool {
-            self.requests.send((output, Instant::now(), settings)).is_ok()
-                && rustix::io::write(&self.wake, &[1]).is_ok()
+        pub fn send(&self, request: Request) -> bool {
+            self.requests.send(request).is_ok() && rustix::io::write(&self.wake, &[1]).is_ok()
         }
     }
 
-    fn run(inbox: &Receiver<Request>, wake: &OwnedFd) {
-        let mut client: Option<Client> = None;
-        loop {
-            // Wait for a request, or for the compositor while we hold the
-            // clipboard and may be asked for its contents.
-            let guard = client.as_mut().and_then(|client| {
-                let _ = client.queue.dispatch_pending(&mut client.state);
-                let _ = client.queue.flush();
-                client.queue.prepare_read()
-            });
-            let (woken, readable) = {
-                let mut fds = vec![PollFd::new(wake, PollFlags::IN)];
-                if let Some(guard) = &guard {
-                    fds.push(PollFd::from_borrowed_fd(guard.connection_fd(), PollFlags::IN));
-                }
-                if rustix::event::poll(&mut fds, None).is_err() {
-                    continue;
-                }
-                let ready = |fd: &PollFd| !fd.revents().is_empty();
-                (ready(&fds[0]), fds.get(1).is_some_and(ready))
-            };
-            if let Some(guard) = guard {
-                if readable {
-                    if guard.read().is_err() {
-                        log::warn!("lost the Wayland connection");
-                        client = None;
+    /// What the thread waiting for the compositor hands its connection
+    /// back through.
+    struct Waker {
+        requests: Sender<Request>,
+        wake: OwnedFd,
+    }
+
+    impl Waker {
+        fn connected(&self, conn: Connection) {
+            if self.requests.send(Request::Connected(conn)).is_ok() {
+                let _ = rustix::io::write(&self.wake, &[1]);
+            }
+        }
+    }
+
+    /// The thread's own state.
+    struct Thread {
+        display: Display,
+        events: Sender<Event>,
+        waker: Waker,
+        client: Option<Client>,
+        /// Where the primary selection's changes are noted, while they are.
+        watching: Option<Arc<Changes>>,
+        /// A thread waits for the compositor, and hands its connection back
+        /// once it is there.
+        waiting: bool,
+    }
+
+    impl Thread {
+        fn run(&mut self, inbox: &Receiver<Request>, wake: &OwnedFd) {
+            loop {
+                self.wait_for_compositor();
+                // Wait for a request, or for the compositor while we hold the
+                // clipboard or follow the primary selection.
+                let guard = self.client.as_mut().and_then(|client| {
+                    let _ = client.queue.dispatch_pending(&mut client.state);
+                    let _ = client.queue.flush();
+                    client.queue.prepare_read()
+                });
+                let (woken, readable) = {
+                    let mut fds = vec![PollFd::new(wake, PollFlags::IN)];
+                    if let Some(guard) = &guard {
+                        fds.push(PollFd::from_borrowed_fd(guard.connection_fd(), PollFlags::IN));
                     }
-                } else {
-                    drop(guard);
+                    if rustix::event::poll(&mut fds, None).is_err() {
+                        continue;
+                    }
+                    let ready = |fd: &PollFd| !fd.revents().is_empty();
+                    (ready(&fds[0]), fds.get(1).is_some_and(ready))
+                };
+                if let Some(guard) = guard {
+                    if readable {
+                        if guard.read().is_err() {
+                            log::warn!("lost the Wayland connection");
+                            self.client = None;
+                        }
+                    } else {
+                        drop(guard);
+                    }
+                }
+                if woken {
+                    let mut buf = [0; 64];
+                    if matches!(rustix::io::read(wake, &mut buf), Ok(0)) {
+                        return;
+                    }
+                    for request in inbox.try_iter() {
+                        self.handle(request);
+                    }
                 }
             }
-            if woken {
-                let mut buf = [0; 64];
-                if matches!(rustix::io::read(wake, &mut buf), Ok(0)) {
-                    return;
-                }
-                for (output, requested, settings) in inbox.try_iter() {
-                    if client.is_none() {
-                        client = Client::connect()
+        }
+
+        /// While the primary selection is watched with no connection, has a
+        /// thread wait for the compositor, which costs nothing until it is
+        /// there.
+        fn wait_for_compositor(&mut self) {
+            if self.watching.is_none() || self.client.is_some() || self.waiting {
+                return;
+            }
+            self.waiting = true;
+            let display = self.display.clone();
+            let waker = Waker {
+                requests: self.waker.requests.clone(),
+                wake: match self.waker.wake.try_clone() {
+                    Ok(wake) => wake,
+                    Err(err) => {
+                        log::error!("can't wait for the compositor: {err}");
+                        return;
+                    }
+                },
+            };
+            spawn("wayland-wait".into(), move || {
+                let conn = display.wait(Ok, |err| log::info!("waiting for the compositor: {err}"));
+                waker.connected(conn);
+            });
+        }
+
+        fn handle(&mut self, request: Request) {
+            match request {
+                Request::Output(output, requested, settings) => {
+                    if self.client.is_none() {
+                        self.client = self
+                            .display
+                            .connect()
+                            .and_then(|conn| Client::new(&conn, self.watching.clone()))
                             .map_err(|err| log::error!("can't type or paste: {err}"))
                             .ok();
                     }
-                    if let Some(c) = &mut client
-                        && let Err(err) = c.output(output, requested, settings)
+                    if let Some(client) = &mut self.client
+                        && let Err(err) = client.output(output, requested, settings)
                     {
                         log::error!("can't type or paste: {err}");
-                        client = None;
+                        self.client = None;
+                    }
+                }
+                Request::Watch(changes) => {
+                    self.watching.clone_from(&changes);
+                    if let Some(client) = &mut self.client {
+                        client.state.primary.watch(changes);
+                    }
+                }
+                Request::Read { id, deadline } => {
+                    let text = self.client.as_mut().and_then(|client| client.read(deadline));
+                    let _ = self.events.send(Event::SelectedText { id, text });
+                }
+                Request::Connected(conn) => {
+                    self.waiting = false;
+                    if self.client.is_none() {
+                        self.client = Client::new(&conn, self.watching.clone())
+                            .map_err(|err| log::error!("can't follow the primary selection: {err}"))
+                            .ok();
                     }
                 }
             }
@@ -320,28 +514,41 @@ mod linux {
         queue: EventQueue<State>,
         state: State,
         qh: QueueHandle<State>,
-        keyboard: ZwpVirtualKeyboardV1,
+        keyboard: Result<ZwpVirtualKeyboardV1, String>,
         data: Result<DataControl, String>,
         start: Instant,
     }
 
-    /// Nothing to keep: what we put on the clipboard lives with its source
+    /// What the event queue keeps: the primary selection as it is followed.
+    /// What we put on the clipboard lives with its source
     /// (`kotodama_extension::wayland::SourceData`).
-    struct State;
+    struct State {
+        primary: Primary,
+    }
 
     impl Client {
-        fn connect() -> Result<Self, String> {
-            let conn = Display::from_env().connect()?;
-            let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|err| err.to_string())?;
+        fn new(conn: &Connection, watching: Option<Arc<Changes>>) -> Result<Self, String> {
+            let (globals, mut queue) = registry_queue_init::<State>(conn).map_err(|err| err.to_string())?;
             let qh = queue.handle();
             let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=1, ()).map_err(|err| format!("no seat: {err}"))?;
-            let manager: ZwpVirtualKeyboardManagerV1 = globals
-                .bind(&qh, 1..=1, ())
-                .map_err(|err| format!("the compositor has no virtual keyboards: {err}"))?;
-            let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
-            // Typing needs no clipboard, so it works without one.
+            // Copying and the primary selection need no keyboard, and typing
+            // no clipboard, so each works without the other.
+            let keyboard = globals
+                .bind::<ZwpVirtualKeyboardManagerV1, _, _>(&qh, 1..=1, ())
+                .map(|manager| manager.create_virtual_keyboard(&seat, &qh, ()))
+                .map_err(|err| format!("the compositor has no virtual keyboards: {err}"));
             let data = DataControl::bind(&globals, &seat, &qh);
-            let mut state = State;
+            if let Some(changes) = &watching {
+                // Whatever was held belonged to a connection that is gone.
+                changes.forget();
+            }
+            let mut state = State {
+                primary: Primary {
+                    changes: watching,
+                    bound: false,
+                    held: None,
+                },
+            };
             queue.roundtrip(&mut state).map_err(|err| err.to_string())?;
             Ok(Client {
                 queue,
@@ -368,13 +575,17 @@ mod linux {
             }
         }
 
+        fn keyboard(&self) -> Result<&ZwpVirtualKeyboardV1, String> {
+            self.keyboard.as_ref().map_err(Clone::clone)
+        }
+
         fn type_text(&mut self, text: &str, wait: Wait) -> Result<(), String> {
             let keymap = Keymap::new(text);
             self.upload(&keymap)?;
             wait.settle();
             for c in text.chars() {
                 if let Some(code) = keymap.code(c) {
-                    self.tap(code);
+                    self.tap(code)?;
                 }
             }
             self.roundtrip()
@@ -389,9 +600,10 @@ mod linux {
                 Paste::CtrlShiftV => CONTROL | SHIFT,
                 Paste::CtrlV | Paste::Type => CONTROL,
             };
-            self.keyboard.modifiers(modifiers, 0, 0, 0);
-            self.tap(keymap.code('v').unwrap_or(1));
-            self.keyboard.modifiers(0, 0, 0, 0);
+            let keyboard = self.keyboard()?;
+            keyboard.modifiers(modifiers, 0, 0, 0);
+            self.tap(keymap.code('v').unwrap_or(1))?;
+            self.keyboard()?.modifiers(0, 0, 0, 0);
             self.roundtrip()
         }
 
@@ -427,15 +639,17 @@ mod linux {
             let mut file = File::from(fd);
             file.write_all(&xkb).map_err(|err| err.to_string())?;
             // 1 is WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1.
-            self.keyboard.keymap(1, file.as_fd(), xkb.len() as u32);
+            self.keyboard()?.keymap(1, file.as_fd(), xkb.len() as u32);
             // Let the compositor take the keymap before keys arrive with it.
             self.roundtrip()
         }
 
-        fn tap(&self, code: u32) {
+        fn tap(&self, code: u32) -> Result<(), String> {
             let time = self.start.elapsed().as_millis() as u32;
-            self.keyboard.key(time, code, KeyState::Pressed.into());
-            self.keyboard.key(time, code, KeyState::Released.into());
+            let keyboard = self.keyboard()?;
+            keyboard.key(time, code, KeyState::Pressed.into());
+            keyboard.key(time, code, KeyState::Released.into());
+            Ok(())
         }
 
         fn roundtrip(&mut self) -> Result<(), String> {
@@ -443,6 +657,119 @@ mod linux {
                 .roundtrip(&mut self.state)
                 .map(drop)
                 .map_err(|err| err.to_string())
+        }
+
+        /// The text of the primary selection held, read until `deadline`;
+        /// `None` when nothing is held, or it is no Selected text.
+        fn read(&mut self, deadline: Instant) -> Option<Text> {
+            let (offer, mime) = self.state.primary.held.as_ref()?;
+            let (pipe, write) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
+                Ok(pipe) => pipe,
+                Err(err) => {
+                    log::warn!("no pipe to read the primary selection through: {err}");
+                    return None;
+                }
+            };
+            offer.receive((*mime).to_owned(), &write);
+            // The request carries its own copy of the write end; ours must
+            // close, or the read never ends.
+            drop(write);
+            self.queue.flush().ok()?;
+            match read_until(pipe, deadline) {
+                Ok(bytes) => Text::read(bytes),
+                Err(err) => {
+                    log::debug!("no Selected text: {err}");
+                    None
+                }
+            }
+        }
+    }
+
+    /// The primary selection as the thread follows it: the newest offer that
+    /// may be text, held unread, and the time of each change, noted.
+    struct Primary {
+        /// Where changes are noted, while the Daemon watches them.
+        changes: Option<Arc<Changes>>,
+        /// The compositor announced what stood when data-control was bound.
+        bound: bool,
+        /// The newest offer with text, and the type to read it as.
+        held: Option<(Offer, &'static str)>,
+    }
+
+    impl Primary {
+        /// The primary selection changed to `offer`, offered as `mimes`, or
+        /// was cleared, at `now`.
+        fn announced(&mut self, offer: Option<Offer>, mimes: &[String], now: Instant) {
+            self.held = None;
+            let standing = !std::mem::replace(&mut self.bound, true);
+            let Some(changes) = &self.changes else {
+                return;
+            };
+            let text = mime::text(mimes.iter().map(String::as_str));
+            match (offer, text) {
+                (Some(offer), Some(mime)) if !standing => {
+                    self.held = Some((offer, mime));
+                    changes.note(now);
+                }
+                _ => changes.forget(),
+            }
+        }
+
+        /// Notes changes in `changes` until told otherwise, or stops; either way
+        /// nothing held is kept.
+        fn watch(&mut self, changes: Option<Arc<Changes>>) {
+            self.held = None;
+            if let Some(old) = &self.changes {
+                old.forget();
+            }
+            self.changes = changes;
+        }
+    }
+
+    impl DataControlHandler for State {
+        fn primary_selected(&mut self, offer: Option<Offer>, mimes: Vec<String>) {
+            self.primary.announced(offer, &mimes, Instant::now());
+        }
+    }
+
+    /// Why a read of the primary selection gave no text.
+    #[derive(Debug, thiserror::Error)]
+    enum Unread {
+        #[error("the source took too long")]
+        TooSlow,
+        #[error("over {MAX_BYTES} bytes")]
+        TooBig,
+        /// Polling or reading the pipe failed; its error is the message as it is.
+        #[error(transparent)]
+        Io(io::Error),
+    }
+
+    /// What the source writes into `pipe` until it closes it, up to
+    /// [`MAX_BYTES`], by `deadline`.
+    fn read_until(pipe: OwnedFd, deadline: Instant) -> Result<Vec<u8>, Unread> {
+        let mut file = File::from(pipe);
+        let mut data = Vec::new();
+        let mut buf = [0; 8 * 1024];
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Unread::TooSlow);
+            }
+            let timeout = Timespec::try_from(left).map_err(|err| Unread::Io(io::Error::other(err)))?;
+            let mut fds = [PollFd::new(&file, PollFlags::IN)];
+            match rustix::event::poll(&mut fds, Some(&timeout)) {
+                Ok(0) => return Err(Unread::TooSlow),
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
+                Err(errno) => return Err(Unread::Io(io::Error::from(errno))),
+            }
+            match file.read(&mut buf) {
+                Ok(0) => return Ok(data),
+                Ok(n) if data.len() + n > MAX_BYTES => return Err(Unread::TooBig),
+                Ok(n) => data.extend_from_slice(&buf[..n]),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(err) => return Err(Unread::Io(err)),
+            }
         }
     }
 
@@ -471,10 +798,6 @@ mod linux {
             thread::sleep(settle_left(self.requested, self.settle, Instant::now()));
         }
     }
-
-    /// The Daemon never reads the clipboard: every offer is dropped as it
-    /// comes.
-    impl DataControlHandler for State {}
 
     delegate_noop!(State: ignore wl_seat::WlSeat);
     delegate_noop!(State: ZwpVirtualKeyboardManagerV1);

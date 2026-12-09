@@ -17,20 +17,8 @@ use image::ImageError;
 use image::ImageFormat;
 use image::ImageReader;
 use image::Limits;
-
-/// The MIME type password managers add to what they copy, so clipboard
-/// histories leave it out. Its presence is enough: nothing in that offer is
-/// read.
-pub const SENSITIVE: &str = "x-kde-passwordManagerHint";
-
-/// Text types, best first: UTF-8 ones before the X11 names that may not be.
-pub const TEXT: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "STRING",
-    "TEXT",
-];
+pub use kotodama_extension::mime::SENSITIVE;
+pub use kotodama_extension::mime::TEXT;
 
 /// The image types a thumbnail can be made of.
 const IMAGES: [&str; 2] = ["image/png", "image/jpeg"];

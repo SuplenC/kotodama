@@ -46,6 +46,7 @@ pub mod rank;
 mod reserved;
 pub mod schema;
 mod segment;
+pub mod selected_text;
 mod server;
 mod targets;
 pub mod usage;
@@ -195,7 +196,7 @@ pub fn run(paths: &Paths) -> Result<(), Error> {
         config,
         history::load(&paths.history),
         host::Processes::new(events_tx.clone()),
-        desktop::Wayland::new(),
+        desktop::Wayland::new(events_tx.clone()),
         history::Disk::new(paths.history.clone(), paths.usage_log.clone()),
         Instant::now(),
     );

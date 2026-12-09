@@ -124,7 +124,10 @@ fn the_clipboard_still_reaches_selected_beside_the_primary_selection() {
     queue.roundtrip(&mut state).unwrap();
     queue.roundtrip(&mut state).unwrap();
 
-    assert_eq!(state.0.selections, [vec!["text/plain".to_owned(), "UTF8_STRING".into()]]);
+    assert_eq!(
+        state.0.selections,
+        [vec!["text/plain".to_owned(), "UTF8_STRING".into()]]
+    );
     // The clipboard's offer is destroyed once `selected` returns, as is the
     // primary selection's.
     assert_eq!(compositor.destroyed(), 2);
@@ -164,7 +167,12 @@ fn a_kept_primary_selection_offer_is_read_and_destroyed_only_once_it_is_dropped(
     assert_eq!(compositor.destroyed(), 0);
 
     let (mut read, write) = std::io::pipe().unwrap();
-    state.0.kept.as_ref().unwrap().receive("text/plain".into(), &OwnedFd::from(write));
+    state
+        .0
+        .kept
+        .as_ref()
+        .unwrap()
+        .receive("text/plain".into(), &OwnedFd::from(write));
     queue.roundtrip(&mut state).unwrap();
     let mut text = String::new();
     read.read_to_string(&mut text).unwrap();

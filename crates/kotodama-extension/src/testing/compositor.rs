@@ -334,7 +334,11 @@ impl State {
 }
 
 /// A new offer of `source` on `device`'s client, its MIME types announced.
-fn offer(device: &ExtDataControlDeviceV1, source: &Arc<Source>, handle: &DisplayHandle) -> Option<ExtDataControlOfferV1> {
+fn offer(
+    device: &ExtDataControlDeviceV1,
+    source: &Arc<Source>,
+    handle: &DisplayHandle,
+) -> Option<ExtDataControlOfferV1> {
     let client = handle.get_client(device.id()).ok()?;
     let offer = client
         .create_resource::<ExtDataControlOfferV1, Arc<Source>, State>(handle, device.version(), Arc::clone(source))

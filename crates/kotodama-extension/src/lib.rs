@@ -93,6 +93,7 @@ pub mod dbus;
 pub mod dirs;
 mod items;
 pub mod launch;
+pub mod mime;
 #[cfg(target_os = "linux")]
 pub mod runtime;
 pub mod service;

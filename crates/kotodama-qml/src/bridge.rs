@@ -255,6 +255,12 @@ pub mod qobject {
         #[qinvokable]
         fn shown(self: Pin<&mut KotodamaSearch>);
 
+        /// The window stopped being visible, however it was closed. Call it
+        /// every time, as `shown`: from the two the Daemon knows whether a
+        /// `toggle` opens the menu.
+        #[qinvokable]
+        fn hidden(self: Pin<&mut KotodamaSearch>);
+
         /// Leaves the app, as Backspace on an empty search box does: the
         /// whole search again, with the app's word alone typed. False if the
         /// search isn't in an app.

@@ -196,7 +196,8 @@ mod primary_selection {
     #[test]
     fn text_over_64_kib_is_no_selected_text() {
         let mut desk = watching(None);
-        desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES + 1]));
+        desk.compositor
+            .set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES + 1]));
         desk.wait_for_change();
         assert_eq!(desk.read(1).0, None);
 

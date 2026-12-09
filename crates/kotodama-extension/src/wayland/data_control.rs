@@ -8,6 +8,12 @@
 //! event queue dispatches to only implements [`DataControlHandler`] and
 //! names itself in [`delegate_data_control!`](crate::delegate_data_control).
 //!
+//! An [`Offer`] is destroyed when it is dropped. The clipboard's offer lives
+//! as long as [`DataControlHandler::selected`] runs; the primary
+//! selection's, the text highlighted last, is handed to
+//! [`DataControlHandler::primary_selected`], which keeps it only if it asks
+//! to read it later.
+//!
 //! # Owns
 //!
 //! Binding either protocol, setting the selection and serving pastes from
@@ -57,6 +63,12 @@ pub trait DataControlHandler: Sized + 'static {
     /// The clipboard changed to `offer`, offered as `mimes`. The offer is
     /// destroyed once this returns; read it with [`Offer::receive`] before.
     fn selected(&mut self, _offer: &Offer, _mimes: Vec<String>) {}
+
+    /// The primary selection, the text highlighted last, changed to
+    /// `offer`, offered as `mimes`, or was cleared (`None`). The offer is
+    /// destroyed when it is dropped: kept, it can be read with
+    /// [`Offer::receive`] until the next change. The default keeps none.
+    fn primary_selected(&mut self, _offer: Option<Offer>, _mimes: Vec<String>) {}
 
     /// The compositor took the data device away: the clipboard can't be
     /// watched or set on this connection any more.
@@ -133,7 +145,8 @@ impl DataControl {
     }
 }
 
-/// Something on the clipboard, offered by another client.
+/// Something on the clipboard or the primary selection, offered by another
+/// client. Dropping it destroys it.
 #[derive(Debug)]
 pub enum Offer {
     /// Offered over ext-data-control.
@@ -150,8 +163,10 @@ impl Offer {
             Offer::Wlr(offer) => offer.receive(mime, fd.as_fd()),
         }
     }
+}
 
-    fn destroy(&self) {
+impl Drop for Offer {
+    fn drop(&mut self) {
         match self {
             Offer::Ext(offer) => offer.destroy(),
             Offer::Wlr(offer) => offer.destroy(),
@@ -236,12 +251,15 @@ macro_rules! dispatch {
                 match event {
                     $device_mod::Event::Selection { id: Some(offer) } => {
                         let mimes = offer.data::<OfferMimes>().map_or_else(Vec::new, OfferMimes::take);
-                        let offer = Offer::$variant(offer);
-                        state.selected(&offer, mimes);
-                        offer.destroy();
+                        state.selected(&Offer::$variant(offer), mimes);
                     }
-                    // The primary selection is never read.
-                    $device_mod::Event::PrimarySelection { id: Some(offer) } => offer.destroy(),
+                    $device_mod::Event::PrimarySelection { id } => {
+                        let mimes = id
+                            .as_ref()
+                            .and_then(|offer| offer.data::<OfferMimes>())
+                            .map_or_else(Vec::new, OfferMimes::take);
+                        state.primary_selected(id.map(Offer::$variant), mimes);
+                    }
                     $device_mod::Event::Finished => state.finished(),
                     _ => {}
                 }

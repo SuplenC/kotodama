@@ -23,6 +23,9 @@ fn main() {
     let dir = tempfile::tempdir().unwrap();
     let path = |sub: &str| dir.path().join(sub);
     fs::create_dir_all(path("config")).unwrap();
+    // The Daemon runs in this process, beside the desktop's own compositor:
+    // it must never follow that compositor's primary selection.
+    fs::write(path("config/config.toml"), "[selected_text]\nenabled = false\n").unwrap();
     // The Bundled extension's own Manifest, run from where cargo built it.
     testing::install(
         &path("extensions"),

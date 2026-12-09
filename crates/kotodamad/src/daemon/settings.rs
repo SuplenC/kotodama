@@ -3,7 +3,8 @@
 //! # Owns
 //!
 //! - Applying a reloaded config, or keeping the last good one when it fails.
-//! - Reading the engine, History, keyword and app settings, and passing each Extension its table.
+//! - Reading the engine, History, keyword and app settings, and passing each Extension its table;
+//!   `[selected_text]` is read in `selected_text.rs`.
 //! - The problems the user sees.
 //!
 //! # Not here
@@ -72,6 +73,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             self.kinds = kinds;
             self.mark_late();
         }
+        self.load_selected_text(&mut report);
         self.problems.dirty |= problem::replace(&mut self.problems.config, report.into_problems());
         self.configure_extensions(now);
         self.load_apps();
@@ -119,6 +121,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let found = configured::configure(&self.installed, &self.config, &mut report);
         self.problems.dirty |= problem::replace(&mut self.problems.extensions, report.into_problems());
         self.set_extensions(found, now);
+        self.load_readers();
     }
 
     /// Reads the History's settings from the config. Open sessions are ranked

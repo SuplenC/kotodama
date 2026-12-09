@@ -4,6 +4,7 @@
 //! a change where the desktop thread would, and answers each read itself.
 
 #[path = "support/harness.rs"]
+#[expect(dead_code, reason = "each test uses part of the harness")]
 mod harness;
 
 use std::sync::Arc;
@@ -48,9 +49,11 @@ impl Desk {
         self.h.outputs.4.borrow().clone()
     }
 
-    /// The user highlights text in another window, now.
+    /// The user highlights text in another window, at this moment.
     fn highlight(&self) {
-        self.changes().expect("the desktop watches the primary selection").note(self.h.now);
+        self.changes()
+            .expect("the desktop watches the primary selection")
+            .note(self.h.now);
     }
 
     /// The reads the Daemon asked of the desktop, each by its id and deadline.
@@ -243,7 +246,7 @@ fn a_source_too_slow_loses_its_turn_and_the_menu_opens_after_the_budget() {
         panic!("one read: {:?}", d.reads());
     };
 
-    d.h.advance(BUDGET - Duration::from_millis(1));
+    d.h.advance(BUDGET.checked_sub(Duration::from_millis(1)).unwrap());
     assert_eq!(d.asked(), []);
     d.h.advance(Duration::from_millis(1));
     assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
@@ -417,7 +420,9 @@ fn status_follows_the_config() {
     let reads = manifest("name = \"calculator\"\ncommand = [\"x\"]\n[selected_text]\npatterns = ['\\d']");
     let mut d = desk_with(vec![reads], "");
 
-    d.h.event(Event::Config(harness::config("[selected_text]\nrefused = [\"calculator\"]")));
+    d.h.event(Event::Config(harness::config(
+        "[selected_text]\nrefused = [\"calculator\"]",
+    )));
 
     let status = d.menu.drain().into_iter().find_map(|message| match message {
         ToFrontEnd::Status { selected_text, .. } => Some(selected_text),

@@ -71,7 +71,11 @@ fn a_change_at_the_very_start_still_counts() {
 
     changes.note(start);
 
-    assert!(changes.last().is_some_and(|at| at.duration_since(start) < Duration::from_millis(2)));
+    assert!(
+        changes
+            .last()
+            .is_some_and(|at| at.duration_since(start) < Duration::from_millis(2))
+    );
 }
 
 /// A Daemon-side state over its own changes, started at `start`.
@@ -104,11 +108,9 @@ fn a_change_noted_while_a_menu_shows_is_the_menus_own() {
 
     assert_eq!(selected.fresh(shown + 2 * SECOND, DEFAULT_FRESH, [shown]), None);
     // A change from before the menu showed is the user's.
-    changes.note(shown - Duration::from_millis(10));
-    assert_eq!(
-        selected.fresh(shown + 2 * SECOND, DEFAULT_FRESH, [shown]),
-        Some(shown - Duration::from_millis(10))
-    );
+    let before = shown.checked_sub(Duration::from_millis(10)).unwrap();
+    changes.note(before);
+    assert_eq!(selected.fresh(shown + 2 * SECOND, DEFAULT_FRESH, [shown]), Some(before));
 }
 
 #[test]
@@ -118,11 +120,14 @@ fn a_change_noted_before_a_menu_hid_is_never_offered() {
     let shown = start + SECOND;
     changes.note(shown + SECOND);
 
-    selected.hidden(Some(shown));
+    selected.hidden(shown);
 
     assert_eq!(selected.fresh(shown + 3 * SECOND, DEFAULT_FRESH, []), None);
     changes.note(shown + 4 * SECOND);
-    assert_eq!(selected.fresh(shown + 5 * SECOND, DEFAULT_FRESH, []), Some(shown + 4 * SECOND));
+    assert_eq!(
+        selected.fresh(shown + 5 * SECOND, DEFAULT_FRESH, []),
+        Some(shown + 4 * SECOND)
+    );
 }
 
 #[test]
@@ -162,7 +167,7 @@ fn an_answer_to_another_read_or_after_the_deadline_is_dropped() {
 
     assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec())));
     assert!(selected.reading());
-    assert!(!selected.expire(deadline - Duration::from_millis(1)));
+    assert!(!selected.expire(deadline.checked_sub(Duration::from_millis(1)).unwrap()));
     assert!(selected.expire(deadline));
     assert!(!selected.arrived(first, Text::read(b"late".to_vec())));
 
@@ -190,7 +195,7 @@ fn the_text_is_dropped_when_the_menu_hides_and_stays_on_offer() {
     let (id, _) = selected.read(at, at + SECOND);
     selected.arrived(id, Text::read(b"hello".to_vec()));
 
-    selected.hidden(Some(at + 2 * SECOND));
+    selected.hidden(at + 2 * SECOND);
 
     assert_eq!(selected.text(), None);
     assert_eq!(selected.fresh(at + 3 * SECOND, DEFAULT_FRESH, []), Some(at));
@@ -206,11 +211,14 @@ fn a_used_change_is_never_offered_again_and_the_next_one_is() {
     selected.arrived(id, Text::read(b"hello".to_vec()));
 
     selected.used();
-    selected.hidden(Some(at + 2 * SECOND));
+    selected.hidden(at + 2 * SECOND);
 
     assert_eq!(selected.fresh(at + 3 * SECOND, DEFAULT_FRESH, []), None);
     changes.note(at + 4 * SECOND);
-    assert_eq!(selected.fresh(at + 5 * SECOND, DEFAULT_FRESH, []), Some(at + 4 * SECOND));
+    assert_eq!(
+        selected.fresh(at + 5 * SECOND, DEFAULT_FRESH, []),
+        Some(at + 4 * SECOND)
+    );
 }
 
 #[test]
@@ -305,6 +313,9 @@ fn a_setting_that_cant_be_read_is_a_problem_and_keeps_its_default() {
 
 #[test]
 fn fresh_seconds_reach_an_hour_at_most() {
-    assert_eq!(settings("[selected_text]\nfresh_seconds = 3600").0.fresh, Duration::from_secs(3600));
+    assert_eq!(
+        settings("[selected_text]\nfresh_seconds = 3600").0.fresh,
+        Duration::from_secs(3600)
+    );
     assert_eq!(settings("[selected_text]\nfresh_seconds = 3601").1.len(), 1);
 }

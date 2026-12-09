@@ -149,6 +149,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             subject: None,
             searched: false,
             asked_for_menu: false,
+            shown_at: None,
             update: Update::None,
             empty_ranked_in: None,
             filters: Vec::new(),
@@ -161,7 +162,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         session.send(ToFrontEnd::Status {
             down: self.down.clone(),
             problems: self.problems.sent.clone(),
-            selected_text: None,
+            selected_text: self.readers.clone(),
         });
         if let Some(offer) = self.latest_undo().and_then(Undoable::offer) {
             session.send(offer);
@@ -192,6 +193,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     pub(super) fn front_end_down(&mut self, id: FrontEndId) {
+        self.menu_hidden(id);
         if let Some(session) = self.sessions.remove(&id) {
             for (ext, live) in session.live.iter().enumerate() {
                 if let Some(query) = live.sent {
@@ -279,7 +281,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
             FromFrontEnd::FilterView { extension, view, text } if extension == OWN => self.filter_pick(id, &view, text),
             FromFrontEnd::FilterView { extension, view, text } => self.filter_view(id, &extension, &view, text),
-            FromFrontEnd::Closed => self.closed(Some(id)),
+            FromFrontEnd::Closed => {
+                self.menu_hidden(id);
+                self.closed(Some(id));
+            }
             // The menu may open on the Empty query, which may have been
             // ranked hours ago.
             FromFrontEnd::Open { .. } | FromFrontEnd::Toggle => {
@@ -296,10 +301,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 }
             }
             FromFrontEnd::Undo { change } => self.undo(change),
-            // Nothing the Daemon does depends on a menu hiding.
-            FromFrontEnd::Hidden => {}
+            FromFrontEnd::Hidden => self.menu_hidden(id),
             FromFrontEnd::Shown => {
                 self.shown_last = Some(id);
+                self.menu_shown(id, now);
                 self.shown(id, now);
             }
             FromFrontEnd::CompletePath {
@@ -370,11 +375,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Passes `kotodama open` or `toggle` on to the menu, and tells the Front
-    /// end that asked how many menus it reached: one, or none.
+    /// end that asked how many menus it reached: one, or none. A plain open
+    /// waits for the Selected text, when there is any to read.
     pub(super) fn ask_menu(&mut self, from: FrontEndId, message: FromFrontEnd, now: Instant) {
         let menus = u32::from(self.menu(from).is_some());
         self.warm = true;
         self.refresh_empty(Update::Fresh, Some(from));
+        if self.opens_plainly(from, &message) {
+            self.read_selected_text(now);
+        }
         match message {
             FromFrontEnd::Open { query, view } => {
                 // Again, for a menu that connected since.
@@ -547,18 +556,24 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Passes `message` on to the menu `from` asks, or holds it back while
-    /// the menus wait on a View.
+    /// the menus wait on a View or the Selected text.
     pub(super) fn ask_menus(&mut self, from: FrontEndId, message: ToFrontEnd) {
-        if self.openings.iter().any(Opening::awaited) {
+        if self.holds() {
             self.held.push((from, message));
         } else {
             self.to_menu(from, message);
         }
     }
 
-    /// Passes on what was held back, once no View is awaited.
+    /// Whether the menus wait: on a View `kotodama open --view` asked for,
+    /// or on the Selected text an open reads.
+    fn holds(&self) -> bool {
+        self.openings.iter().any(Opening::awaited) || self.selected.reading()
+    }
+
+    /// Passes on what was held back, once nothing is awaited.
     pub(super) fn release_held(&mut self) {
-        if self.held.is_empty() || self.openings.iter().any(Opening::awaited) {
+        if self.held.is_empty() || self.holds() {
             return;
         }
         for (from, message) in std::mem::take(&mut self.held) {

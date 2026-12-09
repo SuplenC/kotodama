@@ -87,6 +87,12 @@ let
         "project"
         "*"
       ];
+      selectedText = {
+        enabled = false;
+        freshSeconds = 10;
+        refused = [ "notes" ];
+        primaryAction = "text-tools/upper";
+      };
       quicklinkDefaults.opener = [
         "firefox"
         "--new-tab"
@@ -257,6 +263,12 @@ pkgs.runCommand "kotodama-home-manager-options-test"
         "menu": [{"extension": "apps", "item": "firefox"}],
     })
     expect("ranking", everything["ranking"], {"kinds": ["project", "*"]})
+    expect("selected_text", everything["selected_text"], {
+        "enabled": False,
+        "fresh_seconds": 10,
+        "refused": ["notes"],
+        "primary_action": "text-tools/upper",
+    })
     expect("quicklink_defaults", everything["quicklink_defaults"], {"opener": ["firefox", "--new-tab"]})
 
     extensions = everything["extensions"]

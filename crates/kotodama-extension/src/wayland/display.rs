@@ -27,7 +27,7 @@ use wayland_client::Connection;
 /// Where the compositor listens: `WAYLAND_DISPLAY`, a name in
 /// `XDG_RUNTIME_DIR` or a path, or without it, the `wayland-N` sockets in
 /// `XDG_RUNTIME_DIR`, lowest `N` first.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Display {
     name: Option<OsString>,
     runtime: Option<PathBuf>,

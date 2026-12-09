@@ -17,7 +17,8 @@
 //! - The problems of Extensions that are down, and when the list is sent: `daemon.rs`,
 //!   `daemon/settings.rs`.
 //! - Reading the settings that report them: each setting's owner (`engine.rs`, `paths.rs`,
-//!   `history.rs`, `empty_query.rs`, `kind_order.rs`, `keywords.rs`, `configured.rs`, `apps.rs`).
+//!   `history.rs`, `empty_query.rs`, `kind_order.rs`, `keywords.rs`, `configured.rs`, `apps.rs`,
+//!   `selected_text.rs`).
 
 use std::fmt::Write as _;
 
@@ -91,6 +92,8 @@ pub struct Problems {
     pub extensions: Vec<Problem>,
     /// The apps' settings, read from the config and the Manifests.
     pub apps: Vec<Problem>,
+    /// The Extensions `[selected_text] refused` names that aren't there.
+    pub selected_text: Vec<Problem>,
     /// The keywords two things ask for.
     pub conflicts: Vec<Problem>,
     /// Whether a group changed since the list was last put together.
@@ -109,6 +112,7 @@ impl Problems {
             .chain(self.manifests.iter().cloned())
             .chain(self.extensions.iter().cloned())
             .chain(self.apps.iter().cloned())
+            .chain(self.selected_text.iter().cloned())
             .chain(self.conflicts.iter().cloned())
             .chain(down)
             .collect()

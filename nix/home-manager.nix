@@ -115,6 +115,11 @@ let
       inherit (cfg.emptyQuery) menu;
     };
     ranking = set { inherit (cfg.ranking) kinds; };
+    selected_text = set {
+      inherit (cfg.selectedText) enabled refused;
+      fresh_seconds = cfg.selectedText.freshSeconds;
+      primary_action = cfg.selectedText.primaryAction;
+    };
     quicklink_defaults = set { inherit (cfg.quicklinkDefaults) opener; };
     extensions =
       set {
@@ -430,6 +435,27 @@ in
       stands for every kind not in it; without it, those rank last. Unset,
       `[ "app" "project" "url" "*" "file" ]`.
     '';
+
+    selectedText = {
+      enabled = optional lib.types.bool ''
+        `enabled`: whether the text highlighted in any window is offered as
+        the menu opens. Off, the Daemon never reads it, and no Extension gets
+        it. Unset, true.
+      '';
+      freshSeconds = optional (lib.types.ints.between 1 3600) ''
+        `fresh_seconds`: how long after it is highlighted the text is offered.
+        Unset, 30.
+      '';
+      refused = optional (lib.types.listOf lib.types.str) ''
+        `refused`: Extensions, by name, that never get the text, neither as
+        the menu opens nor through their Actions on it. `kotodama check` lists
+        who gets it. Unset, none.
+      '';
+      primaryAction = optional (lib.types.strMatching "[^/]+/.+") ''
+        `primary_action`: the Action Enter runs on the row for the text, as
+        `<extension>/<action>`. Unset, `web-search/search`.
+      '';
+    };
 
     quicklinkDefaults.opener = optional command ''
       `opener` of `[quicklink_defaults]`: the program, and its first
