@@ -168,6 +168,22 @@ fn a_source_too_slow_loses_its_turn_and_the_menu_opens_after_the_budget() {
 }
 
 #[test]
+fn an_answer_past_the_budget_is_dropped_even_before_the_daemon_wakes_for_it() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    let [(id, deadline)] = d.reads()[..] else {
+        panic!("one read: {:?}", d.reads());
+    };
+
+    d.h.now = deadline;
+    d.answer(id, Some("too late"));
+
+    assert_eq!(d.h.daemon.selected_text(), None);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+}
+
+#[test]
 fn the_daemon_wakes_for_the_end_of_the_budget() {
     let mut d = desk("");
     d.highlight();
