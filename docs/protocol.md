@@ -533,6 +533,57 @@ Answers `selected_text` with the same id: Readings, in as many batches as you li
           "text": null
         },
         "sort": "maths"
+      },
+      {
+        "item": {
+          "id": "id",
+          "kind": "text",
+          "desktop_id": null,
+          "path": null,
+          "address": null,
+          "url": null,
+          "identity": "app:firefox.desktop",
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "icon": "icon",
+          "names": [
+            "go"
+          ],
+          "keywords": [
+            "browser"
+          ],
+          "actions": [
+            {
+              "id": "open",
+              "title": "Open",
+              "shortcut": "ctrl+o",
+              "arguments": [
+                {
+                  "name": "version",
+                  "placeholder": "1.23",
+                  "optional": true,
+                  "kind": "file",
+                  "accept": [
+                    "conf"
+                  ]
+                }
+              ],
+              "confirm": true,
+              "keywords": [
+                "launch"
+              ],
+              "role": "destructive"
+            }
+          ],
+          "hidden": true,
+          "app_only": true,
+          "weak_keywords": [
+            "org.mozilla.firefox"
+          ],
+          "yields": true,
+          "text": "+475,237 -331,601"
+        },
+        "sort": "json"
       }
     ],
     "done": true
