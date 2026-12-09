@@ -13,8 +13,9 @@
 //! - Finding the git config of each project: `projects.rs`.
 //! - Reading a git reference in the Selected text: `reference.rs`.
 
-/// A forge whose issues, pull requests and commits the Extension opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A forge whose issues, pull requests and commits the Extension opens. They are ordered as a
+/// reference to a repository known on more than one picks among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Forge {
     GitHub,
     GitLab,

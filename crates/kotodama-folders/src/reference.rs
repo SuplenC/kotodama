@@ -96,8 +96,8 @@ impl Thing {
 }
 
 /// The git reference `text` is, whole but for the whitespace around it. `known` are the
-/// repositories of the projects, which say on which forge `group/app#3` is; without one,
-/// `owner/repo#3` is on GitHub.
+/// repositories of the projects, which say on which forge `group/app#3` is: GitHub, then GitLab,
+/// then Codeberg when it is on more than one; without one, `owner/repo#3` is on GitHub.
 pub fn read<'a>(text: &str, known: impl IntoIterator<Item = &'a Repository>) -> Option<Reference> {
     let text = text.trim();
     if text.is_empty() || text.contains(char::is_whitespace) {
@@ -155,10 +155,12 @@ fn in_repository<'a>(path: &str, digits: &str, known: impl IntoIterator<Item = &
     if !path.split('/').all(is_path_part) {
         return None;
     }
-    // A known repository is written as its remote writes it.
+    // A known repository is written as its remote writes it. Of one known on several forges,
+    // the first forge's, and of its spellings the first, so the projects' order never decides.
     let repository = match known
         .into_iter()
-        .find(|repository| repository.path.eq_ignore_ascii_case(path))
+        .filter(|repository| repository.path.eq_ignore_ascii_case(path))
+        .min_by(|a, b| a.forge.cmp(&b.forge).then_with(|| a.path.cmp(&b.path)))
     {
         Some(repository) => repository.clone(),
         None => Repository::new(Forge::GitHub, path)?,
