@@ -97,12 +97,11 @@ impl fmt::Debug for Readings {
 
 /// What an Extension's Readings for an open come to.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Taken {
-    /// For no open under way, or from an Extension not asked or done
-    /// already: dropped.
-    Dropped,
-    /// Taken in; `rejected` says why any were refused.
-    Kept { added: bool, rejected: Vec<String> },
+pub struct Taken {
+    /// Whether any were taken in.
+    pub added: bool,
+    /// Why each one refused was.
+    pub rejected: Vec<String>,
 }
 
 impl Readings {
@@ -173,7 +172,9 @@ impl Readings {
     }
 
     /// Takes the Readings `extension`, called `name`, gave the open `id`, and
-    /// whether it is `done`. A Reading whose sort isn't a name, of another
+    /// whether it is `done`, once the open [`expects`](Self::expects) them:
+    /// those it doesn't are dropped before anything in them is looked at.
+    /// A Reading whose sort isn't a name, of another
     /// Extension's kind, or whose id is one the Extension `holds` (an
     /// Item, a Live result or a View Item of its own) or one of its
     /// Readings of the open has, is refused; past [`MAX_READINGS`] one is
@@ -187,9 +188,10 @@ impl Readings {
         done: bool,
         holds: impl Fn(&str) -> bool,
     ) -> Taken {
-        if !self.expects(extension, id) {
-            return Taken::Dropped;
-        }
+        debug_assert!(
+            self.expects(extension, id),
+            "Readings the open doesn't expect are dropped first"
+        );
         if let Some(asked) = self.asked.iter_mut().find(|(asked, _)| *asked == extension) {
             asked.1 = done;
         }
@@ -241,7 +243,7 @@ impl Readings {
             });
             added = true;
         }
-        Taken::Kept { added, rejected }
+        Taken { added, rejected }
     }
 
     /// Puts the Readings in the order they are offered: first the sorts
