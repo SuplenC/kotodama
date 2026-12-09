@@ -720,7 +720,7 @@ fn owner_repo_number_opens_its_issue_on_github_and_copies_its_url() {
 }
 
 #[test]
-fn the_url_of_an_issue_pull_request_or_commit_opens_as_it_is() {
+fn the_url_of_an_issue_pull_request_or_commit_opens_the_page_it_names() {
     let home = home();
     repo(&home.path().join("Projects/app"));
     let (mut folders, out) = with_opener(home);
@@ -734,6 +734,26 @@ fn the_url_of_an_issue_pull_request_or_commit_opens_as_it_is() {
     assert_eq!(item.actions[0].title, "Open on GitLab");
     assert_eq!(folders.run(&item, "open"), Outcome::Close);
     assert_eq!(opened(&out), url);
+}
+
+#[test]
+fn a_url_that_leads_past_its_page_opens_and_copies_the_page_its_row_names() {
+    let home = home();
+    repo(&home.path().join("Projects/app"));
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+
+    let item = reading(
+        &mut folders,
+        "https://github.com/o/r/issues/1/../../../../evil/repo/issues/2?x=1",
+    );
+
+    let url = "https://github.com/o/r/issues/1";
+    assert_eq!(item.title, "o/r#1");
+    assert_eq!(item.kind, ItemKind::Url { url: url.into() });
+    assert_eq!(folders.run(&item, "open"), Outcome::Close);
+    assert_eq!(opened(&out), url);
+    assert_eq!(copied(folders.run(&item, "copy-url")), url);
 }
 
 #[test]
@@ -857,6 +877,11 @@ fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
         "https://github.com/o/r/commit/0053d5e6",
         "https://gitlab.com/g/sub/r/-/merge_requests/8",
         "https://codeberg.org/o/r/pulls/9\n",
+        "https://github.com/o/r/issues/5#issuecomment-123",
+        "https://github.com/o/r/pull/6/checks?tab=x#top",
+        "https://github.com/o/r/pull/6/commits/",
+        "https://gitlab.com/g/r/-/merge_requests/8/diffs#note_3",
+        "https://codeberg.org/o/r/pulls/9/files",
     ] {
         assert!(sent(text), "{text:?} isn't sent");
     }
@@ -871,6 +896,13 @@ fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
         "commit 0053d5e",
         "https://github.com/o/r",
         "https://example.com/o/r/issues/1",
+        "https://github.com/o/r/issues/1/../../../../evil/repo/issues/2",
+        "https://github.com/o/r/issues/1/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/issues/2",
+        "https://github.com/o/r/pull/6/../../../../login/oauth/authorize?client_id=x",
+        "https://gitlab.com/g/r/-/issues/1/../../../../../evil/r/-/issues/2",
+        "https://codeberg.org/o/r/pulls/9/../../../evil/r/pulls/2",
+        "https://github.com/o/r/issues/5/files",
+        "https://github.com/o/r/issues/5#a/../../evil",
         "and/or",
         "The quick brown fox",
     ] {

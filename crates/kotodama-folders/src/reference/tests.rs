@@ -64,75 +64,151 @@ fn a_path_of_more_than_two_parts_is_read_only_for_a_known_project() {
 }
 
 #[test]
-fn urls_of_issues_pull_requests_and_commits_open_as_they_are() {
+fn urls_of_issues_pull_requests_and_commits_open_the_page_they_name() {
     let sha = "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6";
-    for (url, forge, thing, title) in [
+    for (url, forge, thing, title, opened) in [
         (
             "https://github.com/o/r/issues/5",
             Forge::GitHub,
             Thing::Issue,
             "o/r#5".to_owned(),
+            "https://github.com/o/r/issues/5".to_owned(),
         ),
         (
             "https://github.com/o/r/pull/6/files",
             Forge::GitHub,
             Thing::PullRequest,
             "o/r#6".to_owned(),
+            "https://github.com/o/r/pull/6/files".to_owned(),
         ),
         (
             "https://github.com/o/r/issues/5#issuecomment-1",
             Forge::GitHub,
             Thing::Issue,
             "o/r#5".to_owned(),
+            "https://github.com/o/r/issues/5#issuecomment-1".to_owned(),
         ),
         (
             &format!("https://github.com/o/r/commit/{sha}"),
             Forge::GitHub,
             Thing::Commit,
             "o/r@0053d5e".to_owned(),
+            format!("https://github.com/o/r/commit/{sha}"),
         ),
         (
             "http://www.github.com/o/r/pull/6",
             Forge::GitHub,
             Thing::PullRequest,
             "o/r#6".to_owned(),
+            "https://github.com/o/r/pull/6".to_owned(),
         ),
         (
             "https://gitlab.com/g/sub/r/-/issues/7",
             Forge::GitLab,
             Thing::Issue,
             "g/sub/r#7".to_owned(),
+            "https://gitlab.com/g/sub/r/-/issues/7".to_owned(),
         ),
         (
             "https://gitlab.com/g/r/-/merge_requests/8?tab=diffs",
             Forge::GitLab,
             Thing::MergeRequest,
             "g/r!8".to_owned(),
+            "https://gitlab.com/g/r/-/merge_requests/8".to_owned(),
         ),
         (
             "https://gitlab.com/g/r/-/commit/0053d5e6",
             Forge::GitLab,
             Thing::Commit,
             "g/r@0053d5e".to_owned(),
+            "https://gitlab.com/g/r/-/commit/0053d5e6".to_owned(),
         ),
         (
             "https://codeberg.org/o/r/pulls/9",
             Forge::Codeberg,
             Thing::PullRequest,
             "o/r#9".to_owned(),
+            "https://codeberg.org/o/r/pulls/9".to_owned(),
         ),
         (
             "https://codeberg.org/o/r/issues/10",
             Forge::Codeberg,
             Thing::Issue,
             "o/r#10".to_owned(),
+            "https://codeberg.org/o/r/issues/10".to_owned(),
         ),
     ] {
         let page = page(&format!(" {url}\n"));
 
         assert_eq!((page.forge, page.thing), (forge, thing), "{url}");
         assert_eq!(page.title, title, "{url}");
-        assert_eq!(page.url, url, "{url}");
+        assert_eq!(page.url, opened, "{url}");
+    }
+}
+
+#[test]
+fn a_url_opens_only_the_page_its_title_names_with_a_sub_page_or_a_plain_fragment() {
+    for (url, opened) in [
+        (
+            "https://github.com/o/r/issues/1/../../../../evil/repo/issues/2",
+            "https://github.com/o/r/issues/1",
+        ),
+        (
+            "https://github.com/o/r/issues/1/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/issues/2",
+            "https://github.com/o/r/issues/1",
+        ),
+        (
+            "https://github.com/o/r/pull/6/../../../../login/oauth/authorize?client_id=x",
+            "https://github.com/o/r/pull/6",
+        ),
+        (
+            "https://gitlab.com/g/r/-/issues/1/../../../../../evil/r/-/issues/2",
+            "https://gitlab.com/g/r/-/issues/1",
+        ),
+        (
+            "https://codeberg.org/o/r/pulls/9/../../../evil/r/pulls/2",
+            "https://codeberg.org/o/r/pulls/9",
+        ),
+        (
+            "https://github.com/o/r/issues/5?x=1#top",
+            "https://github.com/o/r/issues/5#top",
+        ),
+        (
+            "https://github.com/o/r/issues/5#a/../../evil",
+            "https://github.com/o/r/issues/5",
+        ),
+        ("https://github.com/o/r/issues/5#", "https://github.com/o/r/issues/5"),
+        ("https://github.com/o/r/issues/5/", "https://github.com/o/r/issues/5"),
+        (
+            "https://github.com/o/r/issues/5/files",
+            "https://github.com/o/r/issues/5",
+        ),
+        (
+            "https://github.com/o/r/pull/6/commits/#discussion_r1",
+            "https://github.com/o/r/pull/6/commits#discussion_r1",
+        ),
+        (
+            "https://github.com/o/r/pull/6/checks",
+            "https://github.com/o/r/pull/6/checks",
+        ),
+        (
+            "https://github.com/o/r/pull/6/commits/0053d5e6",
+            "https://github.com/o/r/pull/6",
+        ),
+        (
+            "https://gitlab.com/g/r/-/merge_requests/8/diffs#note_3",
+            "https://gitlab.com/g/r/-/merge_requests/8/diffs#note_3",
+        ),
+        (
+            "https://codeberg.org/o/r/pulls/9/files",
+            "https://codeberg.org/o/r/pulls/9/files",
+        ),
+        (
+            "https://github.com/o/r/commit/0053d5e/files",
+            "https://github.com/o/r/commit/0053d5e",
+        ),
+    ] {
+        assert_eq!(page(url).url, opened, "{url}");
     }
 }
 
