@@ -377,10 +377,12 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Passes `kotodama open` or `toggle` on to the menu, and tells the Front
-    /// end that asked how many menus it reached: one, or none. A plain open
-    /// waits for the Selected text, when there is any to read.
+    /// end that asked how many menus it reached: one, or none. The open
+    /// before is over, and a plain open waits for the Selected text, when
+    /// there is any to read.
     pub(super) fn ask_menu(&mut self, from: FrontEndId, message: FromFrontEnd, now: Instant) {
         let menus = u32::from(self.menu(from).is_some());
+        self.selected_open_over();
         self.warm = true;
         self.refresh_empty(Update::Fresh, Some(from));
         if self.opens_plainly(from, &message) {

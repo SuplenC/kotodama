@@ -11,10 +11,14 @@
 //! and the open waits for it at most [`WAIT`].
 //!
 //! ```text
-//!   plain open ──fresh──▶ Reading ──text──▶ Held ──Hidden, Closed──▶ none
-//!                            │                │
-//!                            └──deadline──────┴──▶ none (the open goes on)
+//!   plain open ──fresh──▶ Reading ──text──▶ Held ──open over──▶ none
+//!                            │
+//!                            └──deadline, no text──▶ none (the open goes on)
 //! ```
+//!
+//! The open is over once its menu hides, closes or goes away, whether or
+//! not it ever showed, or once the menu is asked to open or close again:
+//! the text never outlives it.
 //!
 //! The search side reads the text of this open through
 //! [`SelectedText::text`], and marks it used through
@@ -364,18 +368,25 @@ impl SelectedText {
     }
 
     /// A menu hid that showed since `shown`: a change noted since was
-    /// highlighted in it, and is never offered. The text read for the open
-    /// is dropped; a read under way is for an open still to come, and goes
-    /// on.
+    /// highlighted in it, and is never offered.
     pub fn hidden(&mut self, shown: Instant) {
         if let Some(change) = self.changes.last()
             && change >= shown
         {
             self.spend(change);
         }
+    }
+
+    /// The open the text was read for is over: its menu hid, closed or went
+    /// away, whether or not it ever showed, or the menu was asked again.
+    /// The text is dropped; a read under way is for an open still to come,
+    /// and goes on. Returns whether there was text to drop.
+    pub fn over(&mut self) -> bool {
         if let Open::Held { .. } = self.open {
             self.open = Open::None;
+            return true;
         }
+        false
     }
 
     /// The Selected text of this open, if one was read.
@@ -388,7 +399,7 @@ impl SelectedText {
     }
 
     /// An Action ran on the Selected text of this open: its change isn't
-    /// offered again, though the text stays until the menu hides.
+    /// offered again, though the text stays until the open is over.
     pub fn used(&mut self) {
         if let Open::Held { change, .. } = self.open {
             self.spend(change);

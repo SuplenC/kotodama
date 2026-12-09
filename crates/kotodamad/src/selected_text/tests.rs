@@ -187,7 +187,7 @@ fn no_text_from_the_source_is_no_selected_text() {
 }
 
 #[test]
-fn the_text_is_dropped_when_the_menu_hides_and_stays_on_offer() {
+fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     let at = start + SECOND;
@@ -196,9 +196,25 @@ fn the_text_is_dropped_when_the_menu_hides_and_stays_on_offer() {
     selected.arrived(id, Text::read(b"hello".to_vec()));
 
     selected.hidden(at + 2 * SECOND);
+    let dropped = selected.over();
 
+    assert!(dropped);
+    assert!(!selected.over());
     assert_eq!(selected.text(), None);
     assert_eq!(selected.fresh(at + 3 * SECOND, DEFAULT_FRESH, []), Some(at));
+}
+
+#[test]
+fn a_read_under_way_is_for_an_open_still_to_come_and_outlives_the_one_before() {
+    let start = Instant::now();
+    let (changes, mut selected) = state(start);
+    changes.note(start);
+    let (id, _) = selected.read(start, start + SECOND);
+
+    assert!(!selected.over());
+
+    assert!(selected.reading());
+    assert!(selected.arrived(id, Text::read(b"hello".to_vec())));
 }
 
 #[test]

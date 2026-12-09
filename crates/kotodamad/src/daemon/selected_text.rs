@@ -323,16 +323,29 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
-    /// The menu `id` stopped being visible, or went away: what was highlighted
-    /// while it showed was highlighted in it, and the text of the open is
-    /// dropped. A Front end that never showed, as `kotodama` hanging up once
-    /// it is answered, changes nothing.
+    /// The Front end `id` hid its menu, closed it, or went away: what was
+    /// highlighted while it showed was highlighted in it, and, if it is a
+    /// menu, the open is over, shown or not. A Front end that asks for a
+    /// menu, as `kotodama` hanging up once it is answered, ends no open.
     pub(super) fn menu_hidden(&mut self, id: FrontEndId) {
-        if let Some(shown) = self.sessions.get_mut(&id).and_then(|session| session.shown_at.take()) {
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        if let Some(shown) = session.shown_at.take() {
             self.selected.hidden(shown);
-            if self.selected.text().is_none() {
-                self.forget_selected_rows();
-            }
+        }
+        if !session.asked_for_menu {
+            self.selected_open_over();
+        }
+    }
+
+    /// The open the Selected text was read for is over, so the text and its
+    /// rows go: called when its menu hides or goes away, and when the menu
+    /// is asked again, so text read for a menu that never shows doesn't
+    /// wait for a later open.
+    pub(super) fn selected_open_over(&mut self) {
+        if self.selected.over() {
+            self.forget_selected_rows();
         }
     }
 }
