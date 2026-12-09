@@ -52,6 +52,30 @@ empty box, or Esc, goes back to the whole search.
 Some Items show only in their app: the emoji and the clipboard history stay
 out of the search, so nothing there crowds out apps and files.
 
+## Highlighted text
+
+Highlight text in foot or FeatherPad, then press Ctrl+Space: the first rows
+are what can be done with it. Up to two Readings come first, then a row for
+the text itself, then the usual rows.
+
+- `+475,237 -331,601`: the sum, `143,636`. Enter copies `143636` and closes
+  the menu; open FeatherPad, highlight it there, and Ctrl+K, "Paste Result"
+  puts the result over it.
+- `12 30 45` or `1700000000`: the sum of a list, or the date a timestamp is
+  (see Calculator below).
+- `example.com` or `~/Projects`: a row that opens it (see The web below).
+- `SuplenC/kotodama#42`: a row that opens the issue on GitHub (see Projects
+  and scripts below).
+- A few plain words: only the row for the text. Ctrl+K on it offers Copy,
+  Search the Web, Translate and Define; typing `translate` puts Translate on
+  Enter.
+
+A highlight is used once: after Enter, open the menu again and it shows the
+usual rows until you highlight something new. Esc keeps it on offer, for 30
+seconds after the highlight. `[selected_text]` in the demo's config turns it
+off (`enabled = false`), keeps it from an Extension (`refused`), or changes
+what Enter does on the row for the text (`primary_action`).
+
 ## Apps
 
 Every desktop app is a Result. Try `fea` (FeatherPad), `foot`, and `htop`,

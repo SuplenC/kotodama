@@ -334,6 +334,29 @@ in_search = false   # projects and scripts only in their app
 
 `in_search = true` shows every Item of the Extension in the search, `false` none of them; unset, the Manifest's `in_search` or, without one, each Item says. A keyword has one holder, in this order: an Alias, a Quicklink, a word set in `[extensions.<name>]`, a word set in a Manifest, an Extension's name; between two apps, the Extension whose name sorts first. An app that loses its word goes by its Extension's name, or the name and `-2`, `-3`, so it stays reachable, and the Daemon logs a warning for every keyword lost. `docs/adr/0028-one-keyword-table-with-a-fixed-precedence.md` gives the reasons. `docs/adr/0027-every-extension-is-an-app-with-items-in-the-search-or-in-the-app-alone.md` explains the design, and how an app differs from a Hidden item and a View.
 
+### The Selected text
+
+Highlight text in any window, then open the menu with its key: the first rows are what can be done with that text, the **Selected text**. Each Extension that reads it may answer with a **Reading**, such as the sum of the numbers highlighted, a link to open or JSON pretty-printed; each Bundled extension's section below says what it reads. Up to two Readings come first, then one plain row for the text itself, then the usual rows; typing finds the other Readings and the plain row's Actions, as `sum`, `json` or `translate` does. Enter on a Reading copies its result and closes the menu, and "Paste Result" in its Action panel pastes it into the window you came from, over the highlight where that window allows it. Enter on the plain row runs `primary_action`, a web search unless you set another, or copies the text when that Action isn't installed; its Action panel holds every Extension's Actions on text, such as "Translate" and the transforms.
+
+The text is read only when the menu opens plainly, by `kotodama toggle` or `kotodama open` with nothing asked, within `fresh_seconds` of the highlight. Text highlighted in the menu's own search box, text over 64 kB or only whitespace, and text a password manager marks sensitive are never offered. A highlight is used once: after an Action runs on one of its rows, the menu opens as usual until you highlight again; Esc, or closing the menu, keeps it on offer.
+
+What is kept of it:
+
+- Until the menu opens, the Daemon notes only when the highlight changed, never its text.
+- An Extension gets the text only when one of its Manifest's `[selected_text]` patterns matches it, or when you run its Action on the plain row. `kotodama check` names every Extension that gets it.
+- Nothing stores it: not the History, which keeps only which sort of Reading you picked, not a log, a cache or a file. The Daemon drops it when the menu hides, and an Extension holds none of it once it has answered, only the results its Readings' Actions need, for ten minutes at most.
+- It leaves the machine only when you run an Action that needs the network, such as a web search. A result you copy is an ordinary copy, which the clipboard history may keep.
+
+```toml
+[selected_text]
+enabled = true                       # false turns it off: the highlight isn't followed at all
+fresh_seconds = 30                   # how long after a highlight it is offered; 1 to 3600
+refused = []                         # Extensions that never get it, by name: neither sent it nor offered on the plain row
+primary_action = "web-search/search" # what Enter runs on the plain row, as "<extension>/<action>"
+```
+
+`docs/adr/0043-the-selected-text-is-read-as-the-menu-opens-and-extensions-that-sign-up-answer-with-readings.md` gives the reasons, and `docs/extensions.md` how an Extension answers.
+
 ### Trying it
 
 To try it from a terminal, run the Daemon, then the bare example Front end:
