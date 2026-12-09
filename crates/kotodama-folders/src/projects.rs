@@ -38,6 +38,7 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::io::Read;
 use std::path::Component;
 use std::path::Path;
@@ -392,17 +393,17 @@ pub fn by_last_work<'a>(projects: impl IntoIterator<Item = &'a Project>) -> Vec<
 }
 
 /// When git last wrote the index of the project at `path`: in `.git`, in the git dir a `.git`
-/// file names for a worktree or a submodule, or in a bare repository itself.
+/// file names for a worktree or a submodule, or in a bare repository itself. A project with a
+/// `.git` has its index there, never in its working tree, where `index` is the user's own.
 fn last_work(path: &Path) -> Option<SystemTime> {
     let modified = |index: PathBuf| fs::metadata(index).and_then(|metadata| metadata.modified()).ok();
     let git = path.join(".git");
-    if let Some(worked) = modified(git.join("index")) {
-        return Some(worked);
+    match fs::metadata(&git) {
+        Ok(metadata) if metadata.is_dir() => modified(git.join("index")),
+        Ok(_) => modified(dot_git(path).join("index")),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => modified(path.join("index")),
+        Err(_) => None,
     }
-    if git.is_file() {
-        return modified(dot_git(path).join("index"));
-    }
-    modified(path.join("index"))
 }
 
 /// `path` without `.` and with each `..` taking the folder before it, as
