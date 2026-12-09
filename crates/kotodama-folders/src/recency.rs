@@ -121,7 +121,9 @@ fn rank(projects: &[Project], last_work: impl Fn(&Path) -> Option<SystemTime>) -
 /// finds, or, past `deadline`, with the projects unranked. A look the deadline gave up on keeps the
 /// `last-work` thread until it ends, so the next request waits for it first, within its own
 /// deadline: one look at a time, however many requests a mount that hangs sees, so what the
-/// `last-work` thread answers before this request is sent is the earlier look's.
+/// `last-work` thread answers before this request is sent is the earlier look's. Once the
+/// `last-work` thread is gone, as when a look panicked, this request and every later one are
+/// answered with the projects unranked at once: the Action that asked waits for its answer.
 fn serve(
     deadline: Duration,
     received: &Receiver<(Asked, Vec<Project>)>,
@@ -130,13 +132,18 @@ fn serve(
     ranked: &impl Fn(Ranked),
 ) {
     let mut busy = false;
+    let mut gone = false;
     for (asked, projects) in received {
         let until = Instant::now() + deadline;
         let mut sent = false;
         let found = loop {
+            if gone {
+                break None;
+            }
             if !busy && !sent {
                 if looks.send(projects.clone()).is_err() {
-                    return;
+                    gone = true;
+                    continue;
                 }
                 busy = true;
                 sent = true;
@@ -149,7 +156,7 @@ fn serve(
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => break None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => gone = true,
             }
         };
         let projects = found.unwrap_or_else(|| rank(&projects, |_| None));
