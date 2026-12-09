@@ -828,6 +828,55 @@ fn the_fixed_menu_never_names_a_reading() {
 }
 
 #[test]
+fn a_readings_row_runs_the_reading_while_it_shows_though_an_item_of_its_id_came_since() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on(SUM, SECOND);
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+    let tool = ItemKind::Namespaced(NamespacedKind::new("calculator.tool").unwrap());
+    let mut sum_tool = item("sum", "Sum tool", tool.clone());
+    sum_tool.actions = vec![Action::new("copy", "Copy")];
+    d.h.add(&exts[0], vec![sum_tool]);
+    let rows = d.typed("sum");
+    let row_of = |title: &str| rows.iter().find(|row| row.item.title == title).cloned().unwrap();
+    exts[0].drain();
+
+    d.run_row(&row_of("143,636"), "calculator", "copy");
+    d.run_row(&row_of("Sum tool"), "calculator", "copy");
+
+    let kinds: Vec<String> = (exts[0].drain().into_iter())
+        .filter_map(|message| match message {
+            ToExtension::RunAction { item, .. } => Some(item.kind.name().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, ["calculator.reading", "calculator.tool"]);
+}
+
+#[test]
+fn the_plain_row_is_reached_only_as_its_row() {
+    let mut d = desk(
+        "[aliases]\nst = { extension = \"kotodama\", item = \"selected-text\" }\n\
+         [empty_query]\nmenu = [{ extension = \"kotodama\", item = \"selected-text\" }]",
+    );
+    d.show_and_hide();
+    let other = d.h.front_end();
+    d.h.query(&other, "");
+    d.open_on("bonjour", SECOND);
+
+    let named = [d.typed("st"), d.h.query(&other, ""), d.h.query(&other, "st")];
+    crate::harness::run(&mut d.h, &d.menu, "kotodama", PLAIN_ROW, "kotodama", "copy");
+
+    for rows in named {
+        assert_eq!(plain_row(&rows), None, "{:?}", row_titles(&rows));
+    }
+    assert_eq!(d.h.outputs.0.borrow().last(), None);
+}
+
+#[test]
 fn an_alias_never_names_a_reading() {
     let (mut d, exts) = calculator_desk(
         vec![],

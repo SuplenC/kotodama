@@ -227,6 +227,26 @@ impl Desk {
     pub fn run(&mut self, owner: &str, id: &str, by: &str, action: &str) {
         crate::harness::run(&mut self.h, &self.menu, owner, id, by, action);
     }
+
+    /// Runs `action`, by the Extension `by`, on `row`, naming it as a Front
+    /// end names the row it shows.
+    pub fn run_row(&mut self, row: &ShownResult, by: &str, action: &str) {
+        self.h.front_end_sends(
+            &self.menu,
+            FromFrontEnd::RunAction {
+                result: ResultRef {
+                    extension: row.extension.clone(),
+                    id: row.item.id.clone(),
+                },
+                shown: self.menu.shown.get(),
+                action: ActionRef {
+                    extension: by.into(),
+                    id: action.into(),
+                },
+                arguments: std::collections::BTreeMap::new(),
+            },
+        );
+    }
 }
 
 /// Each row's title.
