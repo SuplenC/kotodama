@@ -76,6 +76,14 @@ _Avoid_: Dynamic search, remote query
 A Result that comes after the list for its query was first sent, such as a Live query's. Until the user moves the selection or 150 ms after the keystroke it reranks the rows on screen; after that it goes below them. Enter runs one only once a frame has shown it.
 _Avoid_: Delayed result, async result
 
+**Selected text**:
+Text the user highlighted in another window, the Wayland primary selection, within a short time before the menu opens plainly. The Daemon reads it only then, asks the Extensions that signed up for it for Readings, and keeps none of it once the menu hides.
+_Avoid_: Selection (the menu's selected row, or the clipboard), highlight, primary
+
+**Reading**:
+A Result an Extension offers for what it recognised in the Selected text, such as a sum, a link or a date, with its sort, such as `maths`. Readings come first on the Empty query, above a plain row for the text itself; the History keeps only which sort was picked, never the text.
+_Avoid_: Interpretation, suggestion, smart action
+
 **Action**:
 Something the user can do to a Result; every Result has one primary Action and may have more, listed in the Action panel.
 _Avoid_: Command, handler, verb (a Verb is a word of the query that names one)
