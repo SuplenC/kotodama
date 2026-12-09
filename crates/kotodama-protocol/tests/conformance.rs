@@ -1300,12 +1300,14 @@ fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
         primary: None,
     };
 
-    let printed = [format!("{item:?}"), format!("{item:#?}"), format!("{row:?}")];
+    let printed = [format!("{item:?}"), format!("{item:#?}")];
+    let row = format!("{row:?}");
 
     for printed in printed {
         assert!(!printed.contains("475,237"), "{printed}");
         assert!(printed.contains("selected-text"), "{printed}");
     }
+    assert!(!row.contains("475,237"), "{row}");
 }
 
 #[test]

@@ -14,6 +14,7 @@
 //! - Items and Actions: `item.rs`. Views and jobs: `view.rs`. The Extension messages: `message.rs`.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -275,7 +276,11 @@ pub struct PathCompletion {
 }
 
 /// One Result as the Front end shows it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the Item's kind and `<redacted>` for the rest of the
+/// Item: a Reading's row shows a result worked out from the Selected text,
+/// and its id may hold the text, and nothing in a row tells it from another.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ShownResultOwned")]
 pub struct ShownResult {
     /// The Extension that owns the Item.
@@ -308,6 +313,21 @@ pub struct ShownResult {
     /// `contributed`. `None` when Enter runs the first of the Item's own
     /// Actions.
     pub primary: Option<ActionRef>,
+}
+
+impl fmt::Debug for ShownResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownResult")
+            .field("extension", &self.extension)
+            .field("kind", &self.item.kind)
+            .field("item", &format_args!("<redacted>"))
+            .field("contributed", &self.contributed)
+            .field("highlights", &self.highlights)
+            .field("alias", &self.alias)
+            .field("unavailable", &self.unavailable)
+            .field("primary", &self.primary)
+            .finish()
+    }
 }
 
 /// A [`ShownResult`] as it arrives, before its Item is checked.
