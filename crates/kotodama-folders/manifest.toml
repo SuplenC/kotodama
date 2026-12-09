@@ -11,3 +11,28 @@ about = "The projects and scripts in the folders the config names. Enter opens a
 examples = [
     { query = "kotodama", result = "The project, to open" },
 ]
+
+# A git reference highlighted before the menu opens. Each pattern is one reference on its own,
+# with whitespace around it at most, so the Extension is never sent prose.
+[selected_text]
+patterns = [
+    # `owner/repo#123`, or a GitLab project in subgroups, `group/sub/app#123`.
+    '^\s*[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9._-]+){1,20}#[1-9][0-9]{0,9}\s*$',
+    # A bare `#123`.
+    '^\s*#[1-9][0-9]{0,9}\s*$',
+    # A commit's SHA: 7 to 40 lowercase hex digits with a letter and a digit, so a plain number or
+    # a word spelt with a to f isn't one. Without lookahead, the length is counted around a place
+    # where a digit and a letter meet, which has 0 to 4 hex digits before it, or 5 or more.
+    '''(?x) ^\s* (?:
+                                 (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{5,38}
+        | [0-9a-f]               (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{4,37}
+        | [0-9a-f]{2}            (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{3,36}
+        | [0-9a-f]{3}            (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{2,35}
+        | [0-9a-f]{4}            (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{1,34}
+        | [0-9a-f]{5,38}         (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{0,33}
+    ) \s*$''',
+    # The address of an issue, a pull or merge request, or a commit on GitHub, GitLab or Codeberg.
+    '^\s*https?://(?:www\.)?github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pull/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
+    '^\s*https?://(?:www\.)?gitlab\.com/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+){1,20}/-/(?:issues/[1-9][0-9]{0,9}|merge_requests/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
+    '^\s*https?://(?:www\.)?codeberg\.org/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pulls/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
+]

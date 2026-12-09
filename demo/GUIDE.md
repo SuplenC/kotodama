@@ -87,6 +87,13 @@ stays open:
 Add a repository to `~/Projects` or a script to `~/Scripts` from the terminal
 and it shows up within a moment.
 
+Highlight a git reference in any window and open the menu: `SuplenC/kotodama#42`
+opens that issue or pull request on GitHub, the address of an issue, a pull
+request or a commit on GitHub, GitLab or Codeberg opens as it is, and a commit
+SHA such as `0053d5e` searches GitHub for it. A bare `#42` asks which
+repository it is in, among the projects with a remote on one of those forges;
+the demo's projects have no remote, so here it shows no row.
+
 ## Calculator
 
 Its answer takes the top row; Enter copies it, and Ctrl+K offers "Copy

@@ -768,7 +768,11 @@ fn a_bare_number_picks_among_the_projects_on_a_forge_the_one_worked_in_last_firs
         ],
     );
     git::git(&newer, &["worktree", "add", "-q", "-b", "side", "../newer-side"]);
-    repo_with_remotes(home.path(), "elsewhere", &[("origin", "git@example.com:me/elsewhere.git")]);
+    repo_with_remotes(
+        home.path(),
+        "elsewhere",
+        &[("origin", "git@example.com:me/elsewhere.git")],
+    );
     repo(&home.path().join("Projects/local"));
     let now = std::time::SystemTime::now();
     let index = |dir: &Path| fs::File::options().write(true).open(dir.join(".git/index")).unwrap();
@@ -807,12 +811,7 @@ fn a_bare_number_picks_among_the_projects_on_a_forge_the_one_worked_in_last_firs
         assert_eq!(action_ids(row), ["open", "copy-url"]);
     }
     folders.start_run(8, "open", items[1].to_ref(), BTreeMap::new());
-    assert_eq!(
-        folders.recv(),
-        FromExtension::PopView {
-            view: view.id.clone()
-        }
-    );
+    assert_eq!(folders.recv(), FromExtension::PopView { view: view.id.clone() });
     assert_eq!(folders.outcome(8, |_| false), Outcome::Close);
     assert_eq!(opened(&out), "https://github.com/me/older/issues/123");
 }

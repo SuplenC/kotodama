@@ -1,17 +1,19 @@
 //! The Folder source Bundled extension: the git repositories in the projects folders, as Items of
 //! kind `project` named as `tms` names its tmux sessions, and the executable files in
 //! the scripts folders, as Items of kind `file` that run them. Both are kept up to date as the
-//! folders change. See `settings.rs` for its config table.
+//! folders change. See `settings.rs` for its config table. A git reference in the Selected text
+//! is read as a Reading that opens it on its forge.
 //!
 //! # Owns
 //!
-//! - The protocol loop: the config, the Actions, and the Items sent.
+//! - The protocol loop: the config, the Actions, the Items and the Readings sent.
 //! - Starting what an Action runs, and reporting a background script as a Job.
 //!
 //! # Not here
 //!
 //! - Finding and watching the projects and scripts: the library's `scan`, `projects` and `scripts`.
 //! - The config table, the commands and the Items: the library's `settings` and `items`.
+//! - Reading a git reference, and the forges: the library's `reference` and `forge`.
 //! - How a command is started and followed: `kotodama_extension::launch`.
 
 #![forbid(unsafe_code)]
@@ -30,21 +32,30 @@ use kotodama_extension::SentStatus;
 use kotodama_extension::Writer;
 use kotodama_extension::launch;
 use kotodama_extension::launch::Ended;
+use kotodama_extension::url;
 use kotodama_folders::items;
 use kotodama_folders::items::ARGUMENTS;
+use kotodama_folders::items::CHOOSE_REPOSITORY;
 use kotodama_folders::items::COPY_PATH;
+use kotodama_folders::items::COPY_URL;
 use kotodama_folders::items::FILE_MANAGER;
 use kotodama_folders::items::LAZYGIT;
 use kotodama_folders::items::OPEN;
 use kotodama_folders::items::RUN;
 use kotodama_folders::items::SHELL;
+use kotodama_folders::projects;
 use kotodama_folders::projects::Project;
+use kotodama_folders::reference;
+use kotodama_folders::reference::Reference;
 use kotodama_folders::scan::Scan;
 use kotodama_folders::scan::Scanner;
 use kotodama_folders::scripts::Script;
 use kotodama_folders::settings::Settings;
 use kotodama_folders::settings::fill;
+use kotodama_protocol::Clipboard;
 use kotodama_protocol::FromExtension;
+use kotodama_protocol::ItemKind;
+use kotodama_protocol::ItemRef;
 use kotodama_protocol::Job;
 use kotodama_protocol::JobState;
 use kotodama_protocol::Outcome;
@@ -132,13 +143,23 @@ impl Extension {
                 item,
                 arguments,
             } => {
-                let outcome = match self.run(&item.id, &action, &arguments) {
-                    Ok(()) => Outcome::Close,
-                    Err(err) => Outcome::Failed {
-                        message: err.to_string(),
-                    },
+                let outcome = if item.id == items::READING || item.id.starts_with(items::REPOSITORY_ROW) {
+                    self.run_reference(&item, &action)
+                } else {
+                    self.run(&item.id, &action, &arguments).map(|()| Outcome::Close)
                 };
+                let outcome = outcome.unwrap_or_else(|err| Outcome::Failed {
+                    message: err.to_string(),
+                });
                 self.send(&FromExtension::ActionDone { invocation, outcome })
+            }
+            ToExtension::SelectedText { id, text } => {
+                let readings = self.read(&text).map(|reference| items::reading(&reference));
+                self.send(&FromExtension::Readings {
+                    selected_text: id,
+                    readings: readings.into_iter().collect(),
+                    done: true,
+                })
             }
             _ => Ok(()),
         }
@@ -181,6 +202,49 @@ impl Extension {
         } else {
             self.status.usable(&mut self.writer)
         }
+    }
+
+    /// The git reference `text` is. A bare `#123` is one only while a project has a remote on a
+    /// forge, which its Reading asks the user to pick. Looks at what the last scan found, and
+    /// reads no file, so the answer is in the menu's first frame.
+    fn read(&self, text: &str) -> Option<Reference> {
+        let remotes = self.projects.values().filter_map(|project| project.remote.as_ref());
+        match reference::read(text, remotes.clone())? {
+            Reference::Number(_) if remotes.clone().next().is_none() => None,
+            reference => Some(reference),
+        }
+    }
+
+    /// Runs `action` on the Reading of a git reference, or on a row of the View that asks which
+    /// repository a bare `#123` is in, which closes that View.
+    fn run_reference(&mut self, item: &ItemRef, action: &str) -> Result<Outcome, RunError> {
+        let outcome = match (&item.kind, action) {
+            (ItemKind::Url { url }, OPEN) => {
+                launch::launch(&url::opener(url), None).map_err(RunError::Launch)?;
+                Outcome::Close
+            }
+            (ItemKind::Url { url }, COPY_URL) => Outcome::Copy(Clipboard::Text(url.clone())),
+            (ItemKind::Text { text }, CHOOSE_REPOSITORY) => {
+                let Some(Reference::Number(number)) = reference::read(text, []) else {
+                    return Err(RunError::NoNumber);
+                };
+                let repositories = projects::by_last_work(self.projects.values());
+                if repositories.is_empty() {
+                    return Err(RunError::NoForge);
+                }
+                let view = items::repositories(number, &repositories);
+                self.send(&FromExtension::PushView(view)).map_err(RunError::Send)?;
+                return Ok(Outcome::KeepOpen);
+            }
+            _ => return Err(RunError::no_reference_action(action)),
+        };
+        if item.id.starts_with(items::REPOSITORY_ROW) {
+            self.send(&FromExtension::PopView {
+                view: items::REPOSITORIES.to_owned(),
+            })
+            .map_err(RunError::Send)?;
+        }
+        Ok(outcome)
     }
 
     /// Runs `action` on the project or script whose Item is `id`.
@@ -293,13 +357,21 @@ enum RunError {
     NoProjectAction(String),
     #[error("A script has no Action `{0}`")]
     NoScriptAction(String),
+    #[error("A git reference has no Action `{0}`")]
+    NoReferenceAction(String),
+    /// The Reading of a bare number has another text than one: the Daemon sent it back changed.
+    #[error("This is no issue or pull request number")]
+    NoNumber,
+    /// The projects changed since the Reading of a bare number was sent, and none is on a forge.
+    #[error("None of the projects has a remote on GitHub, GitLab or Codeberg")]
+    NoForge,
     /// The arguments typed for a script with `args=prompt` don't split into words.
     #[error("The arguments have a quote that isn't closed")]
     UnclosedQuote,
     /// Starting the command failed; its error is the message as it is.
     #[error(transparent)]
     Launch(io::Error),
-    /// The background script started, but the Job saying so couldn't be sent.
+    /// A message the Action sends, a Job or a View, couldn't be sent.
     #[error(transparent)]
     Send(kotodama_protocol::Error),
 }
@@ -315,5 +387,9 @@ impl RunError {
 
     fn no_script_action(action: &str) -> Self {
         RunError::NoScriptAction(action.to_owned())
+    }
+
+    fn no_reference_action(action: &str) -> Self {
+        RunError::NoReferenceAction(action.to_owned())
     }
 }

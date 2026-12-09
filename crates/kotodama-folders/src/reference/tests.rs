@@ -27,7 +27,10 @@ fn page_knowing(text: &str, known: &[Repository]) -> Page {
 }
 
 fn is_none(text: &str) {
-    assert!(read(text, &[github("o/r"), gitlab("g/sub/r")]).is_none(), "{text:?} was read");
+    assert!(
+        read(text, &[github("o/r"), gitlab("g/sub/r")]).is_none(),
+        "{text:?} was read"
+    );
 }
 
 #[test]

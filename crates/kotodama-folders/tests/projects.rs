@@ -260,11 +260,11 @@ fn a_folder_that_doesnt_exist_finds_nothing() {
     assert!(find(&search.join("missing"), 2).is_empty());
 }
 
-fn on_github(path: &str) -> Option<Repository> {
-    Some(Repository {
+fn on_github(path: &str) -> Repository {
+    Repository {
         forge: Forge::GitHub,
         path: path.to_owned(),
-    })
+    }
 }
 
 #[test]
@@ -277,8 +277,8 @@ fn a_repository_knows_its_remote_on_a_forge_and_its_worktrees_share_it() {
     repo(&search.join("local"));
 
     let found = find(&search, 2);
-    assert_eq!(named(&found, "app").remote, on_github("me/app"));
-    assert_eq!(named(&found, "app#side").remote, on_github("me/app"));
+    assert_eq!(named(&found, "app").remote, Some(on_github("me/app")));
+    assert_eq!(named(&found, "app#side").remote, Some(on_github("me/app")));
     assert_eq!(named(&found, "local").remote, None);
 }
 
@@ -312,7 +312,7 @@ fn a_bare_repository_and_a_submodule_have_remotes_of_their_own() {
     );
 
     let found = find(&search.join("projects"), 2);
-    assert_eq!(named(&found, "bare").remote, on_github("me/bare"));
-    assert_eq!(named(&found, "app").remote, on_github("me/app"));
-    assert_eq!(named(&found, "app>lib").remote, on_github("them/lib"));
+    assert_eq!(named(&found, "bare").remote, Some(on_github("me/bare")));
+    assert_eq!(named(&found, "app").remote, Some(on_github("me/app")));
+    assert_eq!(named(&found, "app>lib").remote, Some(on_github("them/lib")));
 }

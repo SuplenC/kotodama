@@ -16,17 +16,23 @@
 //! - A checked-out submodule is `<repository>>`, then its folder's name.
 //! - The tmux session is the name with every `.` made `_`.
 //!
+//! Each repository's remote on a forge is read from its git config as it is found: one small file
+//! per repository and submodule, none per worktree, which shares its repository's.
+//!
 //! # Owns
 //!
 //! - The search of the projects folders, and the folders whose changes can add or remove a project.
-//! - Repositories, worktrees and submodules, and their names.
+//! - Repositories, worktrees and submodules, their names and their remotes on a forge.
+//! - The projects on a forge, by when they were last worked in.
 //!
 //! # Not here
 //!
 //! - Watching the folders and searching again: `scan.rs`.
 //! - Opening a project: `main.rs`, with the commands from `settings.rs`.
+//! - Which remote of a git config names the repository: `forge.rs`.
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -34,6 +40,11 @@ use std::fs;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::SystemTime;
+
+use crate::forge;
+use crate::forge::Forge;
+use crate::forge::Repository;
 
 /// A folder to find projects in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +61,8 @@ pub struct Project {
     /// What `tms` shows, such as `kotodama`, `kotodama#main` or `app>lib`.
     pub name: String,
     pub path: PathBuf,
+    /// The repository on a forge its remote names, if one does.
+    pub remote: Option<Repository>,
 }
 
 impl Project {
@@ -75,10 +88,8 @@ pub fn find(folders: &[ProjectFolder]) -> Found {
     let mut found = Found::default();
     for (name, mut repositories) in search(folders, &mut found) {
         let named: Vec<Project> = if repositories.len() == 1 {
-            vec![Project {
-                name,
-                path: repositories.pop().unwrap_or_default(),
-            }]
+            let (path, remote) = repositories.pop().unwrap_or_default();
+            vec![Project { name, path, remote }]
         } else {
             tell_apart(repositories)
         };
@@ -90,12 +101,15 @@ pub fn find(folders: &[ProjectFolder]) -> Found {
     found
 }
 
+/// A repository's or a worktree's folder, and the repository on a forge its remote names.
+type Located = (PathBuf, Option<Repository>);
+
 /// Searches `folders` breadth first for repositories and their worktrees, adding the folders it
-/// goes through to `found`. Returns their paths by name, in the order found, as `tms` groups them
-/// before telling equal names apart.
-fn search(folders: &[ProjectFolder], found: &mut Found) -> BTreeMap<String, Vec<PathBuf>> {
+/// goes through to `found`. Returns their paths and remotes by name, in the order found, as `tms`
+/// groups them before telling equal names apart.
+fn search(folders: &[ProjectFolder], found: &mut Found) -> BTreeMap<String, Vec<Located>> {
     let mut seen = HashSet::new();
-    let mut by_name: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut by_name: BTreeMap<String, Vec<Located>> = BTreeMap::new();
     let mut queue: VecDeque<(PathBuf, usize)> = folders
         .iter()
         .map(|folder| (folder.path.clone(), folder.depth))
@@ -125,11 +139,15 @@ fn search(folders: &[ProjectFolder], found: &mut Found) -> BTreeMap<String, Vec<
                 continue;
             };
             let name = name.to_string_lossy().into_owned();
+            let remote = remote(&git_dir);
             for (id, worktree) in worktrees(&git_dir) {
                 found.dirs.push(worktree.clone());
-                by_name.entry(format!("{name}#{id}")).or_default().push(worktree);
+                by_name
+                    .entry(format!("{name}#{id}"))
+                    .or_default()
+                    .push((worktree, remote.clone()));
             }
-            by_name.entry(name).or_default().push(path);
+            by_name.entry(name).or_default().push((path, remote));
             continue;
         }
         found.dirs.push(path.clone());
@@ -165,6 +183,11 @@ fn git_dir(path: &Path, names: &[(OsString, Kind)]) -> Option<PathBuf> {
     }
     let has = |want: &str, kind: Kind| names.iter().any(|(name, k)| name == want && *k == kind);
     (has("HEAD", Kind::File) && has("objects", Kind::Dir) && has("refs", Kind::Dir)).then(|| path.to_owned())
+}
+
+/// The repository on a forge that the remotes in the git config of `git_dir` name.
+fn remote(git_dir: &Path) -> Option<Repository> {
+    forge::remote(&fs::read_to_string(git_dir.join("config")).ok()?)
 }
 
 /// The git dir a repository's `.git` names: the folder itself, or the one a
@@ -216,16 +239,16 @@ fn worktrees(git_dir: &Path) -> Vec<(String, PathBuf)> {
 /// sessions match even where its rule is odd: every name takes the same
 /// number of folders, enough to tell apart the pair that needs most, as
 /// `tms` counts it.
-fn tell_apart(mut paths: Vec<PathBuf>) -> Vec<Project> {
+fn tell_apart(mut paths: Vec<Located>) -> Vec<Project> {
     let mut depth = 1;
     let mut popped = Vec::with_capacity(paths.len());
-    while let Some(current) = paths.pop() {
+    while let Some((current, remote)) = paths.pop() {
         let mut current_depth = 1;
         let mut equal = true;
         while equal {
             equal = false;
             if let Some(part) = current.iter().rev().nth(current_depth) {
-                for other in &paths {
+                for (other, _) in &paths {
                     if other.iter().rev().nth(current_depth) == Some(part) {
                         current_depth += 1;
                         equal = true;
@@ -235,11 +258,11 @@ fn tell_apart(mut paths: Vec<PathBuf>) -> Vec<Project> {
             }
         }
         depth = depth.max(current_depth);
-        popped.push(current);
+        popped.push((current, remote));
     }
     popped
         .into_iter()
-        .map(|path| {
+        .map(|(path, remote)| {
             let mut parts: Vec<String> = path
                 .iter()
                 .rev()
@@ -250,6 +273,7 @@ fn tell_apart(mut paths: Vec<PathBuf>) -> Vec<Project> {
             Project {
                 name: parts.join("/"),
                 path,
+                remote,
             }
         })
         .collect()
@@ -271,6 +295,7 @@ fn submodules(project: &Project, found: &mut Found) {
         };
         let submodule = Project {
             name: format!("{}>{}", project.name, folder.to_string_lossy()),
+            remote: remote(&dot_git(&path)),
             path,
         };
         submodules(&submodule, found);
@@ -305,6 +330,51 @@ fn submodule_paths(text: &str) -> Vec<&str> {
         }
     }
     paths
+}
+
+/// The projects on a forge, one for each repository, the one worked in last first: by when git
+/// last wrote its index, which a commit, a checkout or a status in it does. Of the projects of
+/// one repository, such as its worktrees, the one worked in last stands for it. Looks at one file
+/// per project on a forge, so it is for an Action, never for an answer.
+#[must_use]
+pub fn by_last_work<'a>(projects: impl IntoIterator<Item = &'a Project>) -> Vec<(&'a Repository, &'a Project)> {
+    let mut by_repository: HashMap<(Forge, String), (Option<SystemTime>, &Repository, &Project)> = HashMap::new();
+    for project in projects {
+        let Some(repository) = &project.remote else {
+            continue;
+        };
+        let worked = last_work(&project.path);
+        let key = (repository.forge, repository.path.to_ascii_lowercase());
+        match by_repository.get_mut(&key) {
+            Some(best) if best.0 >= worked => {}
+            Some(best) => *best = (worked, repository, project),
+            None => {
+                by_repository.insert(key, (worked, repository, project));
+            }
+        }
+    }
+    let mut found: Vec<_> = by_repository.into_values().collect();
+    // Never worked in, as a bare repository, is last; then by path, so the order is the same
+    // every time.
+    found.sort_by(|(a_worked, a, _), (b_worked, b, _)| b_worked.cmp(a_worked).then_with(|| a.path.cmp(&b.path)));
+    found
+        .into_iter()
+        .map(|(_, repository, project)| (repository, project))
+        .collect()
+}
+
+/// When git last wrote the index of the project at `path`: in `.git`, in the git dir a `.git`
+/// file names for a worktree or a submodule, or in a bare repository itself.
+fn last_work(path: &Path) -> Option<SystemTime> {
+    let modified = |index: PathBuf| fs::metadata(index).and_then(|metadata| metadata.modified()).ok();
+    let git = path.join(".git");
+    if let Some(worked) = modified(git.join("index")) {
+        return Some(worked);
+    }
+    if git.is_file() {
+        return modified(dot_git(path).join("index"));
+    }
+    modified(path.join("index"))
 }
 
 /// `path` without `.` and with each `..` taking the folder before it, as

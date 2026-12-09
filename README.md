@@ -588,6 +588,17 @@ The terminal commands go through `xdg-terminal-exec`, which starts the user's pr
 
 Each Item's id is its path. A project's Identity is `folder:` and its path (`folder:/home/me/Projects/kotodama`), and a script's, `.desktop` files included, is `file:` and its path (`file:/home/me/Scripts/backup.sh`).
 
+**Git references** highlighted before the menu opens are read from the Selected text, as a Reading of the sort `git` among the first rows. The text must be the reference alone, with whitespace around it at most:
+
+| Highlighted | Row | Enter | Also |
+|---|---|---|---|
+| `owner/repo#123` | `owner/repo#123`, "Issue or pull request on GitHub" | opens `https://github.com/owner/repo/issues/123`, which GitHub sends on to a pull request of that number | Copy URL |
+| the address of an issue, a pull or merge request or a commit on GitHub, GitLab or Codeberg | `owner/repo#6`, `group/app!7` or `owner/repo@0053d5e`, with what it is | opens the address as it is | Copy URL |
+| `#123` | `#123`, "Issue or pull request in one of the projects" | lists the repositories of the projects that have a remote on one of those forges, the one worked in last first, and opens `#123` in the one picked | Open and Copy URL on each |
+| a commit's SHA: 7 to 40 lowercase hex digits with a letter and a digit | the SHA | searches GitHub for the commit | Copy URL |
+
+`group/sub/app#123` is read when a project's remote is that GitLab project, and `owner/repo#123` opens on the forge of a project whose remote it is, on GitHub otherwise. Each project's remote is read from its git config when the projects are searched, `upstream` before `github` before `origin` before the others, as `gh` picks one; a remote on another host, or one that a git `insteadOf` or an SSH host alias renames, isn't on a forge. "Worked in last" is when git last wrote the project's index. Nothing is fetched and nothing leaves the machine until an Action opens a page, and the Extension keeps nothing of the text.
+
 ```toml
 [extensions.folders]
 folders = [
