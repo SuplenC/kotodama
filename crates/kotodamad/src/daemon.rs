@@ -1450,6 +1450,9 @@ pub struct Daemon<L, D, S> {
     /// Who gets the Selected text and who is refused it, as `Status` says;
     /// `None` with the switch off.
     readers: Option<SelectedTextReaders>,
+    /// The menu the Selected text of this open was read for: the one whose
+    /// Empty query gets its rows first, and whose hiding ends the open.
+    selected_menu: Option<FrontEndId>,
     /// The Readings of the Selected text of this open.
     readings: Readings,
     /// The plain row for the Selected text of this open, while it is held.
@@ -1557,6 +1560,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             },
             selected: SelectedText::new(Arc::new(Changes::new(now))),
             readers: None,
+            selected_menu: None,
             readings: Readings::default(),
             plain: None,
         };

@@ -131,10 +131,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
-    /// A plain open at `now`: the desktop reads the Selected text if the
-    /// primary selection changed freshly, and the menus wait for it. Without
-    /// a fresh change it costs one atomic load and a comparison or two.
-    pub(super) fn read_selected_text(&mut self, now: Instant) {
+    /// A plain open at `now`, asked by `from`: the desktop reads the Selected
+    /// text if the primary selection changed freshly, for the menu `from`
+    /// opens, and the menus wait for it. Without a fresh change it costs one
+    /// atomic load and a comparison or two.
+    pub(super) fn read_selected_text(&mut self, from: FrontEndId, now: Instant) {
         if !self.selected_settings.enabled {
             return;
         }
@@ -144,6 +145,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         };
         let (id, deadline) = self.selected.read(change, now);
         self.forget_selected_rows();
+        self.selected_menu = self.menu(from);
         self.readings.start(id, deadline);
         self.desktop.read_selection(id, deadline);
     }
@@ -182,22 +184,23 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// The open stops waiting for the Selected text and its Readings: the
-    /// menus showing the Empty query get it, Readings first, before they are
-    /// asked to open, and Readings that come later rank as Late Results of
-    /// the open.
+    /// menu it opens, showing the Empty query, gets it, Readings first,
+    /// before it is asked to open, and Readings that come later rank as
+    /// Late Results of the open. The other menus are left as they are: the
+    /// open is no keystroke of theirs.
     pub(super) fn selected_text_settled(&mut self, now: Instant) {
         self.readings.settle();
         self.order_readings(now);
-        let ids: Vec<FrontEndId> = (self.sessions.iter())
-            .filter(|(_, session)| session.searched && session.query.is_empty())
-            .map(|(&id, _)| id)
-            .collect();
-        for id in ids {
-            if let Some(session) = self.sessions.get_mut(&id) {
-                session.update = Update::Fresh;
-                session.typed = now;
-                session.selection_moved = false;
-            }
+        let Some(id) = self.selected_menu else {
+            return;
+        };
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        if session.searched && session.query.is_empty() {
+            session.update = Update::Fresh;
+            session.typed = now;
+            session.selection_moved = false;
             self.refresh(id, now);
         }
     }
@@ -331,19 +334,34 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
-    /// The Front end `id` hid its menu, closed it, or went away: what was
-    /// highlighted while it showed was highlighted in it, and, if it is a
-    /// menu, the open is over, shown or not. A Front end that asks for a
-    /// menu, as `kotodama` hanging up once it is answered, ends no open.
+    /// The Front end `id` hid its menu or closed it: what was highlighted
+    /// while it showed was highlighted in it, and, if it is the menu the
+    /// Selected text was read for, the open is over, shown or not. While the
+    /// open still waits for the text or its Readings, the menu hasn't been
+    /// asked to open yet: a `Hidden` or `Closed` then is of the showing
+    /// before, and ends nothing.
     pub(super) fn menu_hidden(&mut self, id: FrontEndId) {
-        let Some(session) = self.sessions.get_mut(&id) else {
-            return;
-        };
-        if let Some(shown) = session.shown_at.take() {
-            self.selected.hidden(shown);
-        }
-        if !session.asked_for_menu {
+        self.note_hidden(id);
+        if self.selected_menu == Some(id) && !self.awaits_selected_text() {
             self.selected_open_over();
+        }
+    }
+
+    /// The Front end `id` went away: as [`menu_hidden`](Self::menu_hidden),
+    /// but a menu that is gone ends its open even while it waits, since
+    /// it will never show it. A Front end that asks for a menu, as `kotodama`
+    /// hanging up once it is answered, ends no open.
+    pub(super) fn menu_gone(&mut self, id: FrontEndId) {
+        self.note_hidden(id);
+        if self.selected_menu == Some(id) {
+            self.selected_open_over();
+        }
+    }
+
+    /// What was highlighted while the menu `id` showed was highlighted in it.
+    fn note_hidden(&mut self, id: FrontEndId) {
+        if let Some(shown) = self.sessions.get_mut(&id).and_then(|session| session.shown_at.take()) {
+            self.selected.hidden(shown);
         }
     }
 

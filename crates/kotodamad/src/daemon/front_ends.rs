@@ -195,7 +195,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     pub(super) fn front_end_down(&mut self, id: FrontEndId) {
-        self.menu_hidden(id);
+        self.menu_gone(id);
         if let Some(session) = self.sessions.remove(&id) {
             for (ext, live) in session.live.iter().enumerate() {
                 if let Some(query) = live.sent {
@@ -386,7 +386,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         self.warm = true;
         self.refresh_empty(Update::Fresh, Some(from));
         if self.opens_plainly(from, &message) {
-            self.read_selected_text(now);
+            self.read_selected_text(from, now);
         }
         match message {
             FromFrontEnd::Open { query, view } => {
