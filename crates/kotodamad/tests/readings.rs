@@ -466,6 +466,41 @@ fn a_contributed_action_on_the_plain_row_gets_the_text_whole() {
 }
 
 #[test]
+fn a_front_end_gets_a_readings_texts_cut_to_a_kilobyte_and_its_extension_gets_them_whole() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on(SUM, SECOND);
+    // One byte, then two-byte characters: the first kilobyte ends inside one.
+    let long = format!("a{}", "é".repeat(20_000));
+    let cut = &long[..1023];
+    let mut read = reading("calculator", "sum", &long, "maths", &["sum"]);
+    read.item.kind = ItemKind::Text { text: long.clone() };
+    read.item.subtitle = Some(long.clone());
+    read.item.names = vec![long.clone()];
+    read.item.keywords = vec![long.clone()];
+    read.item.weak_keywords = vec![long.clone()];
+    exts[0].drain();
+
+    d.readings(&exts[0], id, vec![read]);
+    let rows = d.typed("");
+    d.run("calculator", "sum", "calculator", "copy");
+
+    let row = rows.iter().find(|row| row.item.id == "sum").expect("the Reading's row");
+    assert_eq!(row.item.title, cut);
+    assert_eq!(row.item.subtitle.as_deref(), Some(cut));
+    assert_eq!(row.item.kind, ItemKind::Text { text: cut.to_owned() });
+    assert_eq!(
+        (&row.item.names, &row.item.keywords, &row.item.weak_keywords),
+        (&vec![], &vec![], &vec![]),
+        "a Front end draws none of them"
+    );
+    let run = exts[0].drain().into_iter().find_map(|message| match message {
+        ToExtension::RunAction { item, .. } => Some(item),
+        _ => None,
+    });
+    assert_eq!(run.expect("the calculator runs it").kind, ItemKind::Text { text: long });
+}
+
+#[test]
 fn running_a_reading_sends_it_to_its_extension_and_uses_the_text_up() {
     let (mut d, exts) = calculator_desk(vec![], "");
     open_on_sum(&mut d, &exts[0]);
