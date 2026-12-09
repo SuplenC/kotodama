@@ -73,6 +73,10 @@ let
     in_search = options.inSearch;
   };
   webSearch = app "`web`" "true";
+  # A web search's `translate` or `define` page. The opener takes anything but
+  # a web page as a file, a program's URL or an option of its own, so the
+  # Extension skips one for its default; the type fails the build instead.
+  webPage = lib.types.strMatching "[hH][tT][tT][pP][sS]?://.*[{]query[}].*";
   # The table's settings that are set; the rest keep their defaults.
   set = lib.filterAttrs (_: value: value != null);
   # A list of tables, as the TOML has it: each without its unset settings.
@@ -171,7 +175,16 @@ let
           }
           // appSettings ext.folders
         );
-        web-search = set ({ inherit (ext.web-search) engines; } // appSettings ext.web-search);
+        web-search = set (
+          {
+            inherit (ext.web-search)
+              engines
+              translate
+              define
+              ;
+          }
+          // appSettings ext.web-search
+        );
         system = set (appSettings ext.system);
         hyprland = set (appSettings ext.hyprland);
       };
@@ -606,6 +619,20 @@ in
           }
         ))
         "`engines`: searched in this order; an empty list leaves only addresses. Unset, DuckDuckGo, Google and Wikipedia.";
+    extensions.web-search.translate = optional webPage ''
+      `translate`: the page Translate opens for the text on the menu's row
+      for the Selected text, or any other plain text. It starts with
+      `http://` or `https://`, and takes the text, percent-encoded, where
+      `{query}` is and the user's language where `{language}` is. Unset,
+      Google Translate from the language it detects into the user's.
+    '';
+    extensions.web-search.define = optional webPage ''
+      `define`: the page Define opens for the text on the menu's row for the
+      Selected text, or any other plain text. It starts with `http://` or
+      `https://`, and takes the text, percent-encoded, where `{query}` is and
+      the user's language where `{language}` is. Unset, the Wiktionary in
+      the user's language.
+    '';
     extensions.web-search.word = webSearch.word;
     extensions.web-search.inSearch = webSearch.inSearch;
     extensions.web-search.boost = webSearch.boost;

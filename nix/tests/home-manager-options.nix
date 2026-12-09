@@ -145,12 +145,16 @@ let
           fileManager = [ "nautilus" ];
           copyPath = [ "wl-copy" ];
         };
-        web-search.engines = [
-          {
-            name = "Kagi";
-            url = "https://kagi.com/search?q={query}";
-          }
-        ];
+        web-search = {
+          engines = [
+            {
+              name = "Kagi";
+              url = "https://kagi.com/search?q={query}";
+            }
+          ];
+          translate = "https://www.deepl.com/translator#auto/{language}/{query}";
+          define = "HTTP://localhost:8080/define?word={query}";
+        };
         ai.url = "http://localhost:11434/v1/messages";
         system.inSearch = false;
         # `prefix`, the old name of `word`, is still read.
@@ -161,6 +165,15 @@ let
   # An empty engine list turns searching off: it is written, not left out.
   noEngines =
     (home { extensions.web-search.engines = [ ]; }).xdg.configFile."kotodama/home-manager.toml".source;
+
+  # Whether a web search's `translate` page may be `template`; `define` takes
+  # the same type.
+  translatePage =
+    template:
+    (builtins.tryEval
+      (home { extensions.web-search.translate = template; })
+      .programs.kotodama.extensions.web-search.translate
+    ).success;
 
   # Nothing set: no config file at all, so every default applies.
   nothing = (home { }).xdg.configFile;
@@ -201,6 +214,13 @@ let
   # home-manager's own Quickshell service finds the module too.
   userQuickshell = ownQuickshellServices.quickshell;
 in
+assert translatePage "https://example.com/?q={query}";
+# The opener would take these as a file, another program's URL or an option.
+assert !(translatePage "example.com/?q={query}");
+assert !(translatePage "ftp://example.com/{query}");
+assert !(translatePage "--help={query}");
+# A page without the text in it.
+assert !(translatePage "https://example.com/");
 assert !(nothing ? "kotodama/home-manager.toml");
 assert !(noMenu ? kotodama-menu);
 assert !(ownQuickshellServices ? kotodama-menu);
@@ -313,6 +333,8 @@ pkgs.runCommand "kotodama-home-manager-options-test"
     expect("hyprland", extensions["hyprland"], {"word": "hypr"})
     expect("web-search", extensions["web-search"], {
         "engines": [{"name": "Kagi", "url": "https://kagi.com/search?q={query}"}],
+        "translate": "https://www.deepl.com/translator#auto/{language}/{query}",
+        "define": "HTTP://localhost:8080/define?word={query}",
     })
 
     expect("noEngines", load("noEngines"), {"extensions": {"web-search": {"engines": []}}})

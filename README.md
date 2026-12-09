@@ -77,11 +77,11 @@ Every config table below also has typed options, so a typo or a value of the wro
 | `extensions.clipboard.{maxEntries, maxAgeDays}` | `[extensions.clipboard]` |
 | `extensions.calculator.{network, ratesUrl, decimalSeparator, dates}` | `[extensions.calculator]` |
 | `extensions.emoji.skinTone` | `[extensions.emoji]` |
-| `extensions.web-search.engines` | `[extensions.web-search]` |
+| `extensions.web-search.{engines, translate, define}` | `[extensions.web-search]` |
 | `extensions.ai.{apiKeyCommand, apiKeyFile, url, model, effort, debounceMs}` | `[extensions.ai]` (see [AI](#ai)) |
 | `extensions.folders.{folders, terminal, open, shell, lazygit, fileManager, copyPath}` | `[extensions.folders]` |
 
-Each option is the key in camelCase. `decimalSeparator`, `skinTone` and a folder's `kind` take only the values their Extension knows, a `word` only one word, and numbers are checked against the ranges the tables below give. The Hyprland and system Extensions have no settings of their own.
+Each option is the key in camelCase. `decimalSeparator`, `skinTone` and a folder's `kind` take only the values their Extension knows, a `word` only one word, `translate` and `define` only a page that starts with `http://` or `https://` and has `{query}`, and numbers are checked against the ranges the tables below give. The Hyprland and system Extensions have no settings of their own.
 
 ```nix
 programs.kotodama = {
