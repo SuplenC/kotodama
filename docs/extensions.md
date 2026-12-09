@@ -10,7 +10,7 @@ kotodama extension check notes
 ln -s "$PWD/notes" ~/.config/kotodama/extensions/notes
 ```
 
-`new` writes a small Extension that offers one Item and answers one Live query. `check` starts it as the Daemon would, plays the Daemon's part for a moment, and says in plain words what the Daemon would refuse. Run `check` after every change: `--query <text>` types a Live query, and `--run <id>` runs the primary Action of an Item or Live result. Once the directory is linked, the Daemon picks the Extension up without a restart; type `notes hello` in the menu.
+`new` writes a small Extension that offers one Item and answers one Live query. `check` starts it as the Daemon would, plays the Daemon's part for a moment, and says in plain words what the Daemon would refuse. Run `check` after every change: `--query <text>` types a Live query, `--run <id>` runs the primary Action of an Item or Live result, and `--selected-text <text>` sends that text as the Selected text when one of your `[selected_text]` patterns matches it, then checks your Readings as the Daemon does; the report names them by id and sort, never the text or a title. Once the directory is linked, the Daemon picks the Extension up without a restart; type `notes hello` in the menu.
 
 Three complete examples show more:
 

@@ -223,3 +223,89 @@ fn a_reading_of_another_extensions_kind_is_rejected() {
         "{findings:?}"
     );
 }
+
+/// Readings for the Selected text `id`, one of the sort `maths` for each of `ids`.
+fn answer(id: u64, done: bool, ids: &[&str]) -> FromExtension {
+    let readings: Vec<String> = ids
+        .iter()
+        .map(|reading| format!(r#"{{"sort":"maths","item":{}}}"#, item(reading, "notes.sum", "ctrl+o")))
+        .collect();
+    message(&format!(
+        r#"{{"readings":{{"selected_text":{id},"done":{done},"readings":[{}]}}}}"#,
+        readings.join(",")
+    ))
+}
+
+#[test]
+fn readings_answer_a_selected_text_until_done() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+    let mut seen = Seen::default();
+    seen.selected.insert(1, Vec::new());
+
+    assert_eq!(seen.take(&manifest, answer(1, false, &["sum"])), []);
+    assert_eq!(seen.take(&manifest, answer(1, true, &["mean"])), []);
+    let after_done = seen.take(&manifest, answer(1, true, &["count"]));
+
+    assert!(seen.selected_done.contains(&1));
+    let kept: Vec<&str> = seen.selected[&1]
+        .iter()
+        .map(|reading| reading.item.id.as_str())
+        .collect();
+    assert_eq!(kept, ["sum", "mean"]);
+    assert!(
+        matches!(&after_done[..], [Finding::Problem(problem)] if problem.contains("already `done`")),
+        "{after_done:?}"
+    );
+}
+
+#[test]
+fn a_reading_with_the_id_of_an_item_a_live_result_or_another_reading_is_rejected() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+    let mut seen = Seen::default();
+    seen.take(
+        &manifest,
+        message(&format!(
+            r#"{{"add_items":{{"items":[{}]}}}}"#,
+            item("note", "notes.note", "ctrl+o")
+        )),
+    );
+    seen.live.insert(1, Vec::new());
+    seen.take(
+        &manifest,
+        message(&format!(
+            r#"{{"live_results":{{"live_query":1,"done":true,"results":[{{"item":{},"score":0.5}}]}}}}"#,
+            item("found", "notes.note", "ctrl+o")
+        )),
+    );
+    seen.selected.insert(1, Vec::new());
+
+    let findings = seen.take(&manifest, answer(1, true, &["note", "found", "sum", "sum"]));
+
+    let rejected: Vec<&str> = (findings.iter())
+        .filter_map(|finding| match finding {
+            Finding::Rejected(reason) if reason.contains("the id of another of your Results") => {
+                reason.split('`').nth(1)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rejected, ["note", "found", "sum"]);
+    assert_eq!(seen.selected[&1].len(), 1);
+}
+
+#[test]
+fn readings_past_the_most_the_daemon_keeps_are_dropped_with_a_warning() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+    let mut seen = Seen::default();
+    seen.selected.insert(1, Vec::new());
+    let ids: Vec<String> = (0..=MAX_READINGS).map(|n| format!("r{n}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+
+    let findings = seen.take(&manifest, answer(1, true, &ids));
+
+    assert!(
+        matches!(&findings[..], [Finding::Warning(warning)] if warning.contains("drops the rest")),
+        "{findings:?}"
+    );
+    assert_eq!(seen.selected[&1].len(), MAX_READINGS);
+}

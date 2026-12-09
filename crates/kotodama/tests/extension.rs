@@ -1,7 +1,7 @@
-//! Runs `kotodama extension check` on the example Extensions, on broken ones, and on each
-//! scaffold `kotodama extension new` writes. The examples and scaffolds need bash, jq, Python
-//! and Node 23.6 or later, and the Rust scaffold cargo, all of which the dev environment
-//! provides.
+//! Runs `kotodama extension check` on the example Extensions, on broken ones, on ones that read
+//! the Selected text, and on each scaffold `kotodama extension new` writes. The examples and
+//! scaffolds need bash, jq, Python and Node 23.6 or later, and the Rust scaffold cargo, all of
+//! which the dev environment provides.
 
 use std::env;
 use std::fmt::Write as _;
@@ -136,6 +136,100 @@ sleep 10"#,
     let report = report(&output);
     assert!(output.status.success(), "{report}");
     assert!(report.contains("still running"), "{report}");
+}
+
+/// The text `--selected-text` gives in the tests below, which no report may print.
+const SELECTED: &str = "1234567 + 7654321";
+
+/// An Extension in `dir` that signs up for a sum, and answers each Selected text with `answer`,
+/// a bash command that may `send` frames.
+fn reader(dir: &Path, answer: &str) {
+    fs::write(
+        dir.join("manifest.toml"),
+        "name = \"sums\"\ncommand = [\"./extension.sh\"]\n[selected_text]\npatterns = ['^\\d+ \\+ \\d+$']\n",
+    )
+    .unwrap();
+    let program = dir.join("extension.sh");
+    let send = r#"send() { printf '%d\n%s' "${#1}" "$1"; }"#;
+    let script = format!(
+        r#"send '{{"version":1,"minor":0,"formats":["json"]}}'
+while read -r length && read -r -N "$length" message; do
+    case $message in *'"selected_text"'*) {answer} ;; esac
+done"#
+    );
+    fs::write(
+        &program,
+        format!("#!/usr/bin/env bash\nexport LC_ALL=C\n{send}\n{script}\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Checks the Extension in `dir` with `text` as the Selected text, and returns the report, which
+/// never holds [`SELECTED`].
+fn check_selected(dir: &Path, text: &str) -> (Output, String) {
+    let output = kotodama(&["extension", "check", dir.to_str().unwrap(), "--selected-text", text]);
+    let report = report(&output);
+    assert!(
+        !report.contains(SELECTED),
+        "the report prints the Selected text:\n{report}"
+    );
+    (output, report)
+}
+
+#[test]
+fn the_readings_of_the_selected_text_are_reported_by_id_and_sort() {
+    let dir = tempfile::tempdir().unwrap();
+    reader(
+        dir.path(),
+        r#"send '{"readings":{"selected_text":1,"done":true,"readings":[{"sort":"maths","item":{"id":"sum","kind":"sums.sum","title":"8888888","actions":[{"id":"copy","title":"Copy Result"}]}}]}}'"#,
+    );
+
+    let (output, report) = check_selected(dir.path(), SELECTED);
+
+    assert!(output.status.success(), "{report}");
+    assert!(
+        report.contains("Selected text: 1 Reading: `sum`, of the sorts `maths`"),
+        "{report}"
+    );
+    assert!(!report.contains("8888888"), "{report}");
+}
+
+#[test]
+fn a_reading_the_daemon_refuses_fails_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    reader(
+        dir.path(),
+        r#"send '{"readings":{"selected_text":1,"done":true,"readings":[{"sort":"Maths!","item":{"id":"sum","kind":"sums.sum","title":"8888888","actions":[{"id":"copy","title":"Copy Result"}]}}]}}'"#,
+    );
+
+    let (output, report) = check_selected(dir.path(), SELECTED);
+
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains("the sort `Maths!`"), "{report}");
+}
+
+#[test]
+fn a_selected_text_never_answered_with_done_fails_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    reader(dir.path(), ":");
+
+    let (output, report) = check_selected(dir.path(), SELECTED);
+
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains("no `done` for the Selected text"), "{report}");
+}
+
+#[test]
+fn a_selected_text_no_pattern_matches_is_not_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    reader(dir.path(), "exit 3");
+
+    let (output, report) = check_selected(dir.path(), "a sum of words");
+
+    assert!(output.status.success(), "{report}");
+    assert!(report.contains("no [selected_text] pattern matches"), "{report}");
+    assert!(report.contains("it exits once its stdin closes"), "{report}");
 }
 
 /// Writes the scaffold `notes` in `language` under `parent`, and returns its directory.

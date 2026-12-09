@@ -1,7 +1,8 @@
 //! `kotodama extension check <dir>`: starts the Extension in `dir` as the Daemon does, plays
 //! the Daemon's part for a moment, and says in plain words what the Daemon would refuse,
 //! drop or wait on forever. It reads the Manifest, runs the handshake, sends the config,
-//! listens for Items, runs one Live query and, if asked, one Action, then hangs up.
+//! listens for Items, sends the Selected text if given one, runs one Live query and, if asked,
+//! one Action, then hangs up.
 //!
 //! # Owns
 //!
@@ -63,6 +64,12 @@ const RESERVED_NAME: &str = "kotodama";
 /// The Daemon keeps this many Live results of one query and drops the rest, as
 /// `MAX_LIVE_RESULTS` in `kotodamad/src/daemon.rs`.
 const MAX_LIVE_RESULTS: usize = 500;
+/// The Daemon keeps this many Readings from one Extension per opening and drops the rest, as
+/// `MAX_READINGS` in `kotodamad/src/selected_rows.rs`.
+const MAX_READINGS: usize = 16;
+/// The most bytes of Selected text the Daemon reads, as `MAX_BYTES` in
+/// `kotodamad/src/selected_text.rs`: it never sends more.
+const MAX_SELECTED_BYTES: usize = 64 * 1024;
 /// An Extension that has said nothing for this long after the config is taken to have sent
 /// its Items.
 const QUIET: Duration = Duration::from_millis(500);
@@ -82,6 +89,8 @@ pub(crate) struct Options {
     pub(crate) query: Option<String>,
     /// The id of an Item or a Live result whose primary Action to run.
     pub(crate) run: Option<String>,
+    /// The Selected text to send, as though the user had highlighted it and opened the menu.
+    pub(crate) selected_text: Option<String>,
 }
 
 impl Options {
@@ -91,6 +100,7 @@ impl Options {
             dir: dir.into(),
             query: None,
             run: None,
+            selected_text: None,
         }
     }
 }
@@ -254,6 +264,10 @@ struct Seen {
     finished: BTreeSet<u64>,
     /// The outcome of each Action the check ran, by invocation, once it has one.
     invocations: BTreeMap<u64, Option<Outcome>>,
+    /// The Readings kept of each Selected text the check sent, by id.
+    selected: BTreeMap<u64, Vec<Reading>>,
+    /// The Selected texts answered with `done`.
+    selected_done: BTreeSet<u64>,
 }
 
 impl Seen {
@@ -345,8 +359,8 @@ impl Seen {
             FromExtension::Readings {
                 selected_text,
                 readings,
-                ..
-            } => findings.extend(unasked_readings(manifest, selected_text, &readings)),
+                done,
+            } => findings.extend(self.take_readings(manifest, selected_text, readings, done)),
             FromExtension::Status { usable, note } => self.status = Some((usable, note)),
             FromExtension::TargetAction { action, .. } => findings.extend(undeclared_target(manifest, &action)),
             FromExtension::PushView(view)
@@ -359,43 +373,97 @@ impl Seen {
         }
         findings
     }
+
+    /// Takes in the `readings` that answer the Selected text `id`, and says what the Daemon
+    /// would make of them, as `kotodamad`'s `selected_rows.rs` does: those of a Selected text it
+    /// didn't send, or sent after its `done`, are ignored; a Reading it refuses is rejected; past
+    /// [`MAX_READINGS`] the rest are dropped.
+    fn take_readings(&mut self, manifest: &Manifest, id: u64, readings: Vec<Reading>, done: bool) -> Vec<Finding> {
+        if !self.selected.contains_key(&id) || self.selected_done.contains(&id) {
+            return unasked_readings(manifest, id, &readings);
+        }
+        let mut findings = Vec::new();
+        for reading in readings {
+            if let Some(refused) = refused_reading(manifest, &reading) {
+                findings.push(Finding::Rejected(refused));
+                continue;
+            }
+            if self.holds(&reading.item.id) {
+                findings.push(Finding::Rejected(format!(
+                    "Reading `{}` has the id of another of your Results; give each Reading an id none of your \
+                     Items, Live results, View Items or other Readings of the opening has",
+                    reading.item.id
+                )));
+                continue;
+            }
+            let Some(kept) = self.selected.get_mut(&id) else {
+                break;
+            };
+            if kept.len() == MAX_READINGS {
+                findings.push(Finding::Warning(format!(
+                    "more than {MAX_READINGS} Readings for one Selected text: the Daemon drops the rest"
+                )));
+                break;
+            }
+            findings.extend(reserved_shortcuts(&reading.item.actions));
+            kept.push(reading);
+        }
+        if done {
+            self.selected_done.insert(id);
+        }
+        findings
+    }
+
+    /// Whether one of the Extension's Results already has the id `id`: an Item, a Live result
+    /// or a Reading. A Result is named by its Extension and id alone, so the Daemon refuses a
+    /// Reading of such an id, which would run the other's Actions.
+    fn holds(&self, id: &str) -> bool {
+        let live = self.live.values().flatten().map(|result| &result.item);
+        let readings = self.selected.values().flatten().map(|reading| &reading.item);
+        self.items.contains_key(id) || live.chain(readings).any(|item| item.id == id)
+    }
 }
 
-/// What the Daemon makes of `readings` for the Selected text `id`: the check
-/// never sends one, so they weren't asked for and are ignored, and what it
-/// would reject of each, were they.
+/// What the Daemon makes of `readings` for the Selected text `id`, which it
+/// didn't send or which was already `done`: it ignores them, and what it
+/// would reject of each, were they asked for.
 fn unasked_readings(manifest: &Manifest, id: u64, readings: &[Reading]) -> Vec<Finding> {
     let unasked = Finding::Problem(format!(
-        "readings for Selected text {id}, which the Daemon didn't send: the Daemon ignores them. Answer a \
-         `selected_text` with its `id`, and send nothing for it after `done`"
+        "readings for Selected text {id}, which the Daemon didn't send or which was already `done`: the Daemon \
+         ignores them. Answer a `selected_text` with its `id`, and send nothing for it after `done`"
     ));
     let rejected = readings.iter().flat_map(|reading| reading_findings(manifest, reading));
     std::iter::once(unasked).chain(rejected).collect()
 }
 
-/// What the Daemon rejects of a Reading, as `kotodamad`'s `selected_rows.rs`
-/// does: a sort that isn't a name, another Extension's kind, a reserved key.
+/// What the Daemon rejects of a Reading: why it is refused, and a reserved key.
 fn reading_findings(manifest: &Manifest, reading: &Reading) -> Vec<Finding> {
+    let refused = refused_reading(manifest, reading).map(Finding::Rejected);
+    refused
+        .into_iter()
+        .chain(reserved_shortcuts(&reading.item.actions))
+        .collect()
+}
+
+/// Why the Daemon refuses a Reading whatever else the Extension holds, as `kotodamad`'s
+/// `selected_rows.rs` does: a sort that isn't a name, or else another Extension's kind.
+fn refused_reading(manifest: &Manifest, reading: &Reading) -> Option<String> {
     let item = &reading.item;
-    let mut findings = Vec::new();
     if !is_valid_name(&reading.sort) {
-        findings.push(Finding::Rejected(format!(
+        return Some(format!(
             "Reading `{}` has the sort `{}`, which isn't a name: lowercase letters, digits and hyphens",
             item.id, reading.sort
-        )));
+        ));
     }
-    if let Some(owner) = item.kind.extension()
-        && owner != manifest.name
-    {
-        findings.push(Finding::Rejected(format!(
+    let foreign = item.kind.extension().is_some_and(|owner| owner != manifest.name);
+    foreign.then(|| {
+        format!(
             "Reading `{}` has another Extension's kind `{}`; name your own kinds `{}.<kind>`",
             item.id,
             item.kind.name(),
             manifest.name
-        )));
-    }
-    findings.extend(reserved_shortcuts(&item.actions));
-    findings
+        )
+    })
 }
 
 /// A rejection of a `target_action` for `action`, unless the Manifest declares
@@ -524,6 +592,9 @@ impl<'a, 'r> Run<'a, 'r> {
         self.send(&ToExtension::Config(BTreeMap::new()));
         self.settle();
         self.report_items();
+        if let Some(text) = &options.selected_text {
+            self.selected_text(text);
+        }
         self.live_query(options.query.as_deref());
         if let Some(id) = &options.run {
             self.run(id);
@@ -631,6 +702,68 @@ impl<'a, 'r> Run<'a, 'r> {
             )),
             None => {}
         }
+    }
+
+    /// Sends `text` as the Selected text of a plain open, if the Daemon would send it, and waits
+    /// for the Readings that answer it. The report names the Readings by id and sort alone,
+    /// never the text or a title worked out from it.
+    fn selected_text(&mut self, text: &str) {
+        let Some(selected) = &self.manifest.selected_text else {
+            self.report
+                .warning("--selected-text does nothing: the Manifest has no [selected_text]");
+            return;
+        };
+        if text.trim().is_empty() || text.len() > MAX_SELECTED_BYTES {
+            self.report.warning(format!(
+                "--selected-text does nothing: the Daemon never sends text that is only whitespace or longer than \
+                 {} kB",
+                MAX_SELECTED_BYTES / 1024
+            ));
+            return;
+        }
+        if matches!(self.seen.status, Some((false, _))) {
+            self.report.warning(
+                "--selected-text does nothing: it said it can't do anything now, and the Daemon sends the Selected \
+                 text only to an Extension that can",
+            );
+            return;
+        }
+        let sent = (selected.patterns.iter())
+            .filter_map(|pattern| Regex::new(pattern).ok())
+            .any(|pattern| pattern.is_match(text));
+        if !sent {
+            self.report.warning(
+                "--selected-text does nothing: no [selected_text] pattern matches the text, so the Daemon doesn't \
+                 send it",
+            );
+            return;
+        }
+        let id = 1;
+        self.seen.selected.insert(id, Vec::new());
+        self.send(&ToExtension::SelectedText {
+            id,
+            text: text.to_owned(),
+        });
+        if !self.wait_for(|seen| seen.selected_done.contains(&id)) {
+            self.report.problem(format!(
+                "no `done` for the Selected text within {} s: send `readings` with `done: true` once the last \
+                 Readings are out, even when there are none, or the menu waits",
+                ANSWER_TIMEOUT.as_secs()
+            ));
+            return;
+        }
+        let readings = &self.seen.selected[&id];
+        let ids: Vec<&str> = readings.iter().map(|reading| reading.item.id.as_str()).collect();
+        let mut sorts: Vec<&str> = readings.iter().map(|reading| reading.sort.as_str()).collect();
+        sorts.sort_unstable();
+        sorts.dedup();
+        let named = if ids.is_empty() {
+            String::new()
+        } else {
+            format!(": {}, of the sorts {}", listed(&ids), listed(&sorts))
+        };
+        self.report
+            .ok(format!("Selected text: {}{named}", counted(readings.len(), "Reading")));
     }
 
     /// Types `query` as the user would: after the first prefix if the Manifest has one, else
