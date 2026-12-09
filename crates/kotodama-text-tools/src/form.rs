@@ -13,6 +13,9 @@
 //!
 //! - Which Result offers which form: `results.rs`.
 
+use kotodama_extension::readings::COPY;
+use kotodama_extension::readings::PASTE;
+
 use crate::MAX_OUTPUT;
 use crate::RunError;
 use crate::colour;
@@ -91,7 +94,7 @@ impl Form {
 
     pub fn copy_id(self) -> &'static str {
         match self {
-            Form::Text => "copy",
+            Form::Text => COPY,
             Form::Upper => "copy-upper",
             Form::Lower => "copy-lower",
             Form::Title => "copy-title",
@@ -107,7 +110,7 @@ impl Form {
 
     pub fn paste_id(self) -> &'static str {
         match self {
-            Form::Text => "paste",
+            Form::Text => PASTE,
             Form::Upper => "paste-upper",
             Form::Lower => "paste-lower",
             Form::Title => "paste-title",

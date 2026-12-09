@@ -22,6 +22,7 @@
 //! - Reading JSON, colours and encodings: `json.rs`, `colour.rs`, `decode.rs`.
 //! - What an Action does: `form.rs`, `lib.rs:run`.
 
+use kotodama_extension::readings::result_actions;
 use kotodama_protocol::Action;
 use kotodama_protocol::Fraction;
 use kotodama_protocol::Item;
@@ -347,10 +348,7 @@ fn count_items(text: &str, prefix: &str) -> [Item; 3] {
         app_only: false,
         weak_keywords: Vec::new(),
         yields: false,
-        actions: vec![
-            Action::new(Form::Text.copy_id(), "Copy Result"),
-            Action::new(Form::Text.paste_id(), "Paste Result"),
-        ],
+        actions: result_actions(),
     };
     [
         item(counts.characters, "character", "characters"),
