@@ -1,3 +1,7 @@
+use std::path::PathBuf;
+
+use kotodama_protocol::Reading;
+
 use super::*;
 
 const ADDRESSES: &[(&str, &str)] = &[
@@ -169,4 +173,365 @@ fn no_setting_gives_the_defaults_and_an_empty_list_none() {
     assert_eq!(engines(&Table::new()), default_engines());
     assert_eq!(engines(&table("engines = []")), []);
     assert_eq!(engines(&table("engines = 3")), default_engines());
+}
+
+const EMAILS: &[(&str, &str)] = &[
+    ("me@example.com", "me@example.com"),
+    ("  first.last+tag@mail.example.co.uk\n", "first.last+tag@mail.example.co.uk"),
+    ("MAILTO:me@example.com", "me@example.com"),
+    ("x_y-z@żółw.pl", "x_y-z@żółw.pl"),
+];
+
+const NOT_EMAILS: &[&str] = &[
+    "me@",
+    "@example.com",
+    "me@example",
+    "me@@example.com",
+    "me@-example.com",
+    "me@example.c",
+    "me@example.c0m",
+    ".me@example.com",
+    "me.@example.com",
+    "my name@example.com",
+    "write to me@example.com",
+];
+
+/// Prose, code and numbers: none is a link, an email or a path, and the
+/// Manifest's patterns never send it.
+const PROSE: &[&str] = &[
+    "weather",
+    "hello world",
+    "Go to example.com for more.",
+    "e.g.",
+    "3 + 4",
+    "write to me@example.com today",
+    "/r/rust is great",
+    "a/b",
+    "#123",
+    "fn main() {}",
+    "{\"a\": 1}",
+    "line one\nexample.com",
+];
+
+fn home() -> PathBuf {
+    PathBuf::from("/nonexistent-home")
+}
+
+fn link_of(reading: &Reading) -> &str {
+    match &reading.item.kind {
+        ItemKind::Url { url } => url,
+        kind => panic!("{kind:?}"),
+    }
+}
+
+fn action_ids(reading: &Reading) -> Vec<&str> {
+    reading.item.actions.iter().map(|action| action.id.as_str()).collect()
+}
+
+#[test]
+fn an_address_is_read_as_a_link_that_opens_on_enter() {
+    for &(text, url) in ADDRESSES {
+        let reading = reading(text, Some(&home())).unwrap_or_else(|| panic!("{text:?}"));
+
+        assert_eq!(reading.sort, "link", "{text:?}");
+        assert_eq!(link_of(&reading), url, "{text:?}");
+        assert_eq!(reading.item.subtitle.as_deref(), Some(url), "{text:?}");
+        assert_eq!(action_ids(&reading), [OPEN, COPY], "{text:?}");
+    }
+}
+
+#[test]
+fn a_link_reading_is_titled_by_the_text_it_opens() {
+    let reading = reading("  example.com\n", None).unwrap();
+
+    assert_eq!(reading.item.title, "Open example.com");
+    assert!(reading.item.keywords.iter().any(|keyword| keyword == "link"));
+}
+
+#[test]
+fn an_email_address_is_read_as_a_mail_to_start() {
+    for &(text, address) in EMAILS {
+        let reading = reading(text, None).unwrap_or_else(|| panic!("{text:?}"));
+
+        assert_eq!(reading.sort, "email", "{text:?}");
+        assert_eq!(link_of(&reading), format!("mailto:{address}"), "{text:?}");
+        assert_eq!(reading.item.title, format!("Email {address}"), "{text:?}");
+        assert_eq!(action_ids(&reading), [OPEN, COPY], "{text:?}");
+    }
+}
+
+#[test]
+fn what_is_not_an_email_address_is_read_as_none() {
+    for &text in NOT_EMAILS {
+        assert_eq!(reading(text, None).map(|reading| reading.sort), None, "{text:?}");
+    }
+}
+
+#[test]
+fn an_absolute_path_that_exists_is_read_as_a_file_or_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("notes.md");
+    std::fs::write(&file, "").unwrap();
+    let file_text = file.to_str().unwrap();
+    let dir_text = dir.path().to_str().unwrap();
+
+    let read_file = reading(&format!(" {file_text}\n"), None).unwrap();
+    let read_dir = reading(dir_text, None).unwrap();
+
+    assert_eq!(read_file.sort, "path");
+    assert_eq!(read_file.item.kind, ItemKind::File { path: file.clone() });
+    assert_eq!(read_file.item.title, format!("Open {file_text}"));
+    assert_eq!(read_file.item.subtitle.as_deref(), Some(file_text));
+    assert_eq!(action_ids(&read_file), [OPEN, COPY]);
+    assert_eq!(read_dir.sort, "path");
+    assert_eq!(
+        read_dir.item.kind,
+        ItemKind::Folder {
+            path: dir.path().to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_path_from_the_home_directory_is_read_there() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("Documents")).unwrap();
+    std::fs::write(home.path().join("Documents/plan.txt"), "").unwrap();
+
+    let reading = reading("~/Documents/plan.txt", Some(home.path())).unwrap();
+
+    let path = home.path().join("Documents/plan.txt");
+    assert_eq!(reading.item.kind, ItemKind::File { path: path.clone() });
+    assert_eq!(reading.item.title, "Open ~/Documents/plan.txt");
+    assert_eq!(reading.item.subtitle.as_deref(), path.to_str());
+}
+
+#[test]
+fn a_path_that_is_missing_relative_or_from_no_home_is_read_as_none() {
+    let home = tempfile::tempdir().unwrap();
+    let missing = home.path().join("missing.txt");
+    std::fs::write(home.path().join("here.txt"), "").unwrap();
+
+    assert!(reading(missing.to_str().unwrap(), Some(home.path())).is_none());
+    assert!(reading("~/missing.txt", Some(home.path())).is_none());
+    assert!(reading("~/here.txt", None).is_none());
+    assert!(reading("here.txt", Some(home.path())).is_none());
+    assert!(reading("~here.txt", Some(home.path())).is_none());
+}
+
+#[test]
+fn prose_code_and_numbers_are_read_as_none() {
+    for &text in PROSE {
+        assert!(reading(text, Some(&home())).is_none(), "{text:?}");
+    }
+}
+
+#[test]
+fn a_readings_id_is_its_sort_and_never_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let texts = ["example.com", "me@example.com", dir.path().to_str().unwrap()];
+
+    let ids: Vec<String> = texts.iter().map(|text| reading(text, None).unwrap().item.id).collect();
+
+    assert_eq!(ids, ["reading:link", "reading:email", "reading:path"]);
+}
+
+#[test]
+fn every_readings_sort_is_one_the_menu_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    for text in ["example.com", "me@example.com", dir.path().to_str().unwrap()] {
+        let sort = reading(text, None).unwrap().sort;
+
+        assert!(kotodama_protocol::READING_SORTS.contains(&sort.as_str()), "{sort}");
+    }
+}
+
+fn selected_text_patterns() -> Vec<regex::Regex> {
+    let manifest = kotodama_protocol::Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
+    let patterns = manifest.selected_text.unwrap().patterns;
+    patterns.iter().map(|pattern| regex::Regex::new(pattern).unwrap()).collect()
+}
+
+/// The Daemon sends the Selected text only when a pattern matches, so the
+/// patterns must let through every text the Extension reads.
+#[test]
+fn the_manifest_patterns_send_every_link_email_and_path() {
+    let patterns = selected_text_patterns();
+    let texts = ADDRESSES
+        .iter()
+        .chain(EMAILS)
+        .map(|&(text, _)| text)
+        .chain(["/", "/etc/hosts", "~/Documents/plan.txt", " ~/a.txt\n"]);
+
+    for text in texts {
+        assert!(patterns.iter().any(|pattern| pattern.is_match(text)), "{text:?}");
+    }
+}
+
+#[test]
+fn the_manifest_patterns_send_no_prose() {
+    let patterns = selected_text_patterns();
+
+    for &text in PROSE {
+        assert!(!patterns.iter().any(|pattern| pattern.is_match(text)), "{text:?}");
+    }
+}
+
+#[test]
+fn copy_on_a_reading_copies_what_it_read_made_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::read(&Table::new(), "en");
+    let cases = [
+        ("example.com", "https://example.com".to_owned()),
+        ("mailto:me@example.com", "me@example.com".to_owned()),
+        (dir.path().to_str().unwrap(), dir.path().to_str().unwrap().to_owned()),
+    ];
+
+    for (text, copied) in cases {
+        let item = reading(text, None).unwrap().item.to_ref();
+
+        assert_eq!(run(COPY, &item, &config), Some(Run::Copy(copied)), "{text:?}");
+    }
+}
+
+#[test]
+fn open_on_a_reading_runs_the_opener() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::read(&Table::new(), "en");
+    let cases = [
+        ("example.com", "https://example.com"),
+        ("me@example.com", "mailto:me@example.com"),
+        (dir.path().to_str().unwrap(), dir.path().to_str().unwrap()),
+    ];
+
+    for (text, opened) in cases {
+        let item = reading(text, None).unwrap().item.to_ref();
+
+        assert_eq!(
+            run(OPEN, &item, &config),
+            Some(Run::Launch(vec!["xdg-open".to_owned(), opened.to_owned()])),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn copy_is_no_action_of_a_live_result() {
+    let config = Config::read(&Table::new(), "en");
+    let item = results("example.com", &default_engines()).remove(0).item.to_ref();
+
+    assert_eq!(run(COPY, &item, &config), None);
+}
+
+fn text(text: &str) -> ItemRef {
+    ItemRef {
+        id: "selected-text".into(),
+        kind: ItemKind::Text { text: text.into() },
+    }
+}
+
+fn opened(run: Option<Run>) -> String {
+    match run {
+        Some(Run::Launch(argv)) => {
+            assert_eq!(argv[0], "xdg-open");
+            argv[1].clone()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_actions_on_text_open_a_search_a_translation_and_a_definition() {
+    let config = Config::read(&Table::new(), "pl");
+
+    assert_eq!(
+        opened(run(SEARCH, &text(" tom & jerry\n"), &config)),
+        "https://duckduckgo.com/?q=tom%20%26%20jerry"
+    );
+    assert_eq!(
+        opened(run(TRANSLATE, &text("żółw"), &config)),
+        "https://translate.google.com/?sl=auto&tl=pl&text=%C5%BC%C3%B3%C5%82w&op=translate"
+    );
+    assert_eq!(
+        opened(run(DEFINE, &text("serendipity"), &config)),
+        "https://en.wiktionary.org/w/index.php?search=serendipity"
+    );
+}
+
+#[test]
+fn search_uses_the_first_engine_and_says_when_there_is_none() {
+    let config = Config::read(
+        &table(r#"engines = [{ name = "Kagi", url = "https://kagi.com/search?q={query}" }]"#),
+        "en",
+    );
+    let none = Config::read(&table("engines = []"), "en");
+
+    assert_eq!(opened(run(SEARCH, &text("x"), &config)), "https://kagi.com/search?q=x");
+    assert_eq!(run(SEARCH, &text("x"), &none), Some(Run::NoEngine));
+}
+
+#[test]
+fn the_actions_on_text_are_no_actions_of_other_kinds() {
+    let config = Config::read(&Table::new(), "en");
+    let item = results("x", &default_engines()).remove(0).item.to_ref();
+
+    for action in [SEARCH, TRANSLATE, DEFINE] {
+        assert_eq!(run(action, &item, &config), None, "{action}");
+    }
+    assert_eq!(run("upper", &text("x"), &config), None);
+}
+
+#[test]
+fn a_long_text_is_cut_before_it_goes_in_a_url() {
+    let config = Config::read(&table(r#"define = "https://x.example/{query}""#), "en");
+    let long = "ż".repeat(MAX_QUERY_CHARS + 10);
+
+    let url = opened(run(DEFINE, &text(&long), &config));
+
+    assert_eq!(url, format!("https://x.example/{}", "%C5%BC".repeat(MAX_QUERY_CHARS)));
+}
+
+#[test]
+fn translate_and_define_come_from_the_config_with_the_language_filled_in() {
+    let config = Config::read(
+        &table(
+            r#"
+            translate = "https://www.deepl.com/translator#auto/{language}/{query}"
+            define = "https://www.dictionary.com/browse/{query}"
+            "#,
+        ),
+        "de",
+    );
+
+    assert_eq!(config.translate, "https://www.deepl.com/translator#auto/de/{query}");
+    assert_eq!(config.define, "https://www.dictionary.com/browse/{query}");
+}
+
+#[test]
+fn a_template_without_its_query_or_of_another_type_keeps_the_default() {
+    let config = Config::read(&table("translate = \"https://example.com\"\ndefine = 3"), "en");
+
+    assert_eq!(config.translate, DEFAULT_TRANSLATE.replace(LANGUAGE, "en"));
+    assert_eq!(config.define, DEFAULT_DEFINE.replace(LANGUAGE, "en"));
+}
+
+#[test]
+fn the_language_is_the_locales_and_english_without_one() {
+    let cases = [
+        ("pl_PL.UTF-8", "pl"),
+        ("de_DE@euro", "de"),
+        ("pt_BR", "pt"),
+        ("FR", "fr"),
+        ("ast_ES.UTF-8", "ast"),
+        ("C", "en"),
+        ("C.UTF-8", "en"),
+        ("POSIX", "en"),
+        ("", "en"),
+        ("123", "en"),
+        ("toolong_XX", "en"),
+    ];
+
+    for (locale, expected) in cases {
+        assert_eq!(language(locale), expected, "{locale:?}");
+    }
 }
