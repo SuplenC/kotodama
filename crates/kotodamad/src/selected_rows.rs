@@ -144,6 +144,13 @@ impl Readings {
         self.deadline
     }
 
+    /// Whether the open under way asked `extension` for the Readings of the
+    /// open `id`, and still waits for more of them.
+    #[must_use]
+    pub fn expects(&self, extension: ExtensionId, id: u64) -> bool {
+        id != 0 && id == self.id && (self.asked.iter()).any(|&(asked, done)| asked == extension && !done)
+    }
+
     /// Whether every Extension asked is done.
     #[must_use]
     pub fn all_done(&self) -> bool {
@@ -170,13 +177,12 @@ impl Readings {
     /// another Extension's kind, is refused; past [`MAX_READINGS`] one is
     /// dropped.
     pub fn take(&mut self, extension: ExtensionId, name: &str, id: u64, readings: Vec<Reading>, done: bool) -> Taken {
-        let Some(asked) = (self.asked.iter_mut())
-            .find(|(asked, _)| *asked == extension)
-            .filter(|(_, done)| !done && id == self.id && id != 0)
-        else {
+        if !self.expects(extension, id) {
             return Taken::Dropped;
-        };
-        asked.1 = done;
+        }
+        if let Some(asked) = self.asked.iter_mut().find(|(asked, _)| *asked == extension) {
+            asked.1 = done;
+        }
         let mut rejected = Vec::new();
         let mut room = MAX_READINGS - self.got.iter().filter(|got| got.extension == extension).count();
         let mut added = false;
