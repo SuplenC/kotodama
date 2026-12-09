@@ -338,6 +338,20 @@ fn the_command_hanging_up_keeps_the_text_for_the_menu() {
     assert_eq!(d.h.daemon.selected_text(), Some("hello"));
 }
 
+// As `kotodama check`, connected before any menu has shown.
+#[test]
+fn a_front_end_that_never_searched_never_holds_the_text_and_its_hanging_up_ends_nothing() {
+    let mut d = desk("");
+    let check = d.h.front_end();
+    d.open_on("hello", SECOND);
+    check.drain();
+
+    d.h.event(Event::FrontEndDown { front_end: check.id });
+
+    assert_eq!(d.h.daemon.selected_text(), Some("hello"));
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+}
+
 #[test]
 fn closing_without_running_anything_keeps_it_on_offer_and_reads_it_again() {
     let mut d = desk("");

@@ -1497,6 +1497,25 @@ fn a_front_end_that_asked_for_a_menu_is_no_menu() {
     assert_eq!(later.drain(), []);
 }
 
+// As `kotodama check`, connected as the keybind is pressed: the newest
+// Front end, which never asked for a menu, nor searched.
+#[test]
+fn a_front_end_that_never_searched_is_no_menu() {
+    let mut h = Harness::new(vec![]);
+    let menu = h.front_end();
+    h.query(&menu, "");
+    let check = h.front_end();
+    let command = h.front_end();
+    menu.drain();
+    check.drain();
+
+    h.front_end_sends(&command, FromFrontEnd::Toggle);
+
+    assert!(menu.drain().contains(&ToFrontEnd::Toggle));
+    assert_eq!(check.drain(), []);
+    assert_eq!(command.drain(), [ToFrontEnd::Reached { menus: 1 }]);
+}
+
 #[test]
 fn with_no_menu_a_toggle_waits_a_moment_then_says_it_reached_none() {
     let mut h = Harness::new(vec![]);
