@@ -98,3 +98,25 @@ fn an_answer_prints_nothing_of_the_number() {
 
     assert!(!printed.contains("4242"), "{printed}");
 }
+
+#[test]
+fn a_request_whose_look_at_the_projects_died_is_answered_unranked_and_so_is_every_later_one() {
+    let (answer, answers) = mpsc::channel();
+    let recency = Recency::start_with(
+        TEST_DEADLINE,
+        |_: &Path| -> Option<SystemTime> { panic!("the look at the projects' files dies") },
+        move |ranked| {
+            let _ = answer.send(ranked);
+        },
+    )
+    .unwrap();
+    let projects = vec![project("b"), project("a")];
+
+    recency.rank(asked(1), projects.clone());
+    let first = answers.recv_timeout(WAIT).expect("an answer though the look died");
+    recency.rank(asked(2), projects);
+    let second = answers.recv_timeout(WAIT).expect("an answer after the look died");
+
+    assert_eq!((first.asked, names(&first)), (asked(1), vec!["a", "b"]));
+    assert_eq!((second.asked, names(&second)), (asked(2), vec!["a", "b"]));
+}
