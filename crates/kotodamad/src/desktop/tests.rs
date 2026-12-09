@@ -52,7 +52,12 @@ fn a_connection_that_cant_be_used_is_tried_again_ever_later_up_to_half_a_minute(
 /// The desktop thread against a compositor faked in the test's process.
 #[cfg(target_os = "linux")]
 mod primary_selection {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
     use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::MutexGuard;
+    use std::sync::PoisonError;
     use std::sync::mpsc;
     use std::sync::mpsc::Receiver;
     use std::time::Duration;
@@ -77,17 +82,30 @@ mod primary_selection {
     const A_WHILE: Duration = Duration::from_millis(500);
     const TEXT: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 
+    /// Held by each test here that watches the primary selection, from
+    /// before it watches until its desktop is gone. Those start the only
+    /// `wayland-wait` threads in this process, so a test that holds it tells
+    /// the one its desktop starts from those of the tests before it.
+    static WATCHING: Mutex<()> = Mutex::new(());
+
+    fn watch_alone() -> MutexGuard<'static, ()> {
+        WATCHING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     struct Desk {
         _dir: TempDir,
         compositor: Compositor,
         wayland: Wayland,
         events: Receiver<Event>,
         changes: Arc<Changes>,
+        /// Last, so it is let go once the desktop is gone.
+        _alone: MutexGuard<'static, ()>,
     }
 
     /// The desktop thread watching the primary selection of a faked
     /// compositor that holds `standing`, once it has bound data-control.
     fn watching(standing: Option<Source>) -> Desk {
+        let alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
         let compositor = Compositor::start(dir.path().join("wayland-test"));
         if let Some(source) = standing {
@@ -104,6 +122,7 @@ mod primary_selection {
             wayland,
             events,
             changes,
+            _alone: alone,
         }
     }
 
@@ -278,6 +297,7 @@ mod primary_selection {
 
     #[test]
     fn a_compositor_the_thread_cant_use_is_tried_again_after_a_while() {
+        let _alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
         let compositor = Compositor::start_without_seat(dir.path().join("wayland-test"));
         let (events, _answers) = mpsc::channel();
@@ -292,6 +312,7 @@ mod primary_selection {
 
     #[test]
     fn a_client_a_request_set_up_and_lost_is_waited_for_again_without_the_backoff() {
+        let _alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("wayland-test");
         let seatless = Compositor::start_without_seat(socket.clone());
@@ -324,6 +345,7 @@ mod primary_selection {
             _dir,
             compositor,
             wayland,
+            _alone,
             ..
         } = watching(None);
 
@@ -332,17 +354,24 @@ mod primary_selection {
         compositor.wait_for_gone(1);
     }
 
-    /// How many threads of this process wait for the compositor.
-    fn waiting_threads() -> usize {
+    /// The threads of this process that wait for the compositor, by id.
+    fn waiting_threads() -> BTreeSet<OsString> {
         (std::fs::read_dir("/proc/self/task").unwrap().flatten())
-            .filter(|task| {
-                std::fs::read_to_string(task.path().join("comm")).is_ok_and(|comm| comm.trim() == "wayland-wait")
-            })
-            .count()
+            .map(|task| task.file_name())
+            .filter(waits)
+            .collect()
+    }
+
+    /// Whether the thread `id` of this process waits for the compositor.
+    fn waits(id: &OsString) -> bool {
+        let comm = std::path::Path::new("/proc/self/task").join(id).join("comm");
+        std::fs::read_to_string(comm).is_ok_and(|comm| comm.trim() == "wayland-wait")
     }
 
     #[test]
     fn dropping_the_desktop_ends_its_wait_for_a_compositor_that_never_comes() {
+        let _alone = watch_alone();
+        let before = waiting_threads();
         let dir = tempfile::tempdir().unwrap();
         let (events, answers) = mpsc::channel();
         let mut wayland = Wayland::on(
@@ -356,12 +385,13 @@ mod primary_selection {
             wayland.read_selection(id, Instant::now() + WAIT);
             answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
         }
-        assert_eq!(waiting_threads(), 1);
+        let own: Vec<OsString> = waiting_threads().difference(&before).cloned().collect();
+        assert_eq!(own.len(), 1, "{own:?}");
 
         drop(wayland);
 
         let until = Instant::now() + PATIENCE;
-        while waiting_threads() > 0 {
+        while own.iter().any(waits) {
             assert!(Instant::now() < until, "the wait for the compositor goes on");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -369,6 +399,7 @@ mod primary_selection {
 
     #[test]
     fn a_wait_for_the_compositor_given_up_never_connects() {
+        let _alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("wayland-test");
         let (events, answers) = mpsc::channel();
