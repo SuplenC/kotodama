@@ -850,7 +850,7 @@ fn an_alias_never_names_a_reading() {
 }
 
 #[test]
-fn a_plain_open_leaves_another_menus_moved_selection_alone() {
+fn another_menu_never_gets_the_rows_of_an_open_nor_its_late_readings() {
     let (mut d, exts) = calculator_desk(vec![], "");
     d.show_and_hide();
     let other = d.h.front_end();
@@ -866,10 +866,33 @@ fn a_plain_open_leaves_another_menus_moved_selection_alone() {
         vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
     );
 
-    let rows = other.results().expect("the other menu gets the late Reading");
-    let at = |title: &str| rows.iter().position(|row| row.item.title == title);
-    let plain = rows.iter().position(|row| row.item.id == PLAIN_ROW);
-    assert!(plain.is_some() && at("143,636") > plain, "{:?}", row_titles(&rows));
+    assert_eq!(other.results(), None);
+    for query in ["", "sum", "copy"] {
+        let rows = d.h.query(&other, query);
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.item.title == "143,636" || row.item.id == PLAIN_ROW),
+            "{query:?}: {:?}",
+            row_titles(&rows)
+        );
+    }
+}
+
+#[test]
+fn another_menus_empty_query_is_answered_at_once_while_an_open_reads() {
+    let (mut d, _) = calculator_desk(vec![], "");
+    d.show_and_hide();
+    let other = d.h.front_end();
+    d.h.query(&other, "");
+    d.highlight();
+    d.h.advance(SECOND);
+    d.toggle();
+    other.drain();
+
+    d.h.front_end_sends(&other, FromFrontEnd::Query { text: String::new() });
+
+    assert!(other.results().is_some());
 }
 
 #[test]
