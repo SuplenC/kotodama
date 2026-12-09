@@ -280,6 +280,22 @@ fn numbers_that_only_look_like_an_identifier_are_still_a_list() {
 }
 
 #[test]
+fn a_tab_separated_row_of_amounts_is_a_list_and_not_a_card_number() {
+    for (text, sum) in [
+        ("1200\t1500\t1800\t2000", "6500"),
+        ("4111\t1111\t1111\t1111", "7444"),
+        ("3782\t822463\t10005", "826250"),
+        ("1200 1500\t1800 2000", "6500"),
+    ] {
+        assert_eq!(
+            read(text).map(|reading| reading.title).as_deref(),
+            Some(sum),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn an_expression_over_a_thousand_bytes_reads_as_nothing() {
     let longest = format!("1 +{}1", " ".repeat(996));
     let longer = format!("1 +{}1", " ".repeat(997));
