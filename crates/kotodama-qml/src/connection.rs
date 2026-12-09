@@ -313,7 +313,7 @@ fn update(message: ToFrontEnd) -> Option<Update> {
             results,
             scope,
         } => Update::Rows(version, results.into_iter().map(Row::from).collect(), scope),
-        ToFrontEnd::Status { down, problems } => Update::Status(down, problems.len()),
+        ToFrontEnd::Status { down, problems, .. } => Update::Status(down, problems.len()),
         ToFrontEnd::Close => Update::Close,
         ToFrontEnd::ActionFailed { message } => Update::ActionFailed(message),
         ToFrontEnd::Open { query, view } => Update::Open { query, view },

@@ -46,7 +46,7 @@ impl Released {
 }
 
 /// Drops every reserved binding of the Actions an Extension's message carries:
-/// those of its Items, Live results and list Views. Returns the bindings it
+/// those of its Items, Live results, Readings and list Views. Returns the bindings it
 /// dropped.
 pub fn release_message(message: &mut FromExtension) -> Vec<Released> {
     let mut released = Vec::new();
@@ -54,6 +54,9 @@ pub fn release_message(message: &mut FromExtension) -> Vec<Released> {
         FromExtension::AddItems { items } => release_items(items, &mut released),
         FromExtension::LiveResults { results, .. } => {
             release_items(results.iter_mut().map(|result| &mut result.item), &mut released);
+        }
+        FromExtension::Readings { readings, .. } => {
+            release_items(readings.iter_mut().map(|reading| &mut reading.item), &mut released);
         }
         FromExtension::PushView(view)
         | FromExtension::UpdateView(view)

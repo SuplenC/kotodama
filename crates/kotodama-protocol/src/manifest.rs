@@ -2,13 +2,13 @@
 //!
 //! # Owns
 //!
-//! - [`Manifest`], its [`LiveQueries`] and [`ContributedAction`]s (by kind or targeted), and the
-//!   rules a Manifest must keep to parse.
+//! - [`Manifest`], its [`LiveQueries`], [`SelectedTextPatterns`] and [`ContributedAction`]s (by
+//!   kind or targeted), and the rules a Manifest must keep to parse.
 //!
 //! # Not here
 //!
-//! - What the Daemon refuses beyond them, such as a trigger that doesn't compile: `kotodamad`'s
-//!   `discovery.rs`.
+//! - What the Daemon refuses beyond them, such as a trigger or a pattern that doesn't compile:
+//!   `kotodamad`'s `discovery.rs`.
 
 use serde::Deserialize;
 
@@ -39,6 +39,10 @@ use crate::is_valid_name;
 /// prefixes = ["suite "]
 /// debounce_ms = 120
 ///
+/// # Sent the Selected text when it looks like a version.
+/// [selected_text]
+/// patterns = ['^\d+\.\d+(\.\d+)?$']
+///
 /// [[contributed_actions]]
 /// kind = "project"
 /// id = "pin-version"
@@ -57,6 +61,8 @@ pub struct Manifest {
     pub command: Vec<String>,
     /// Present if the Extension answers Live queries.
     pub live_query: Option<LiveQueries>,
+    /// Present if the Extension reads the Selected text, for Readings.
+    pub selected_text: Option<SelectedTextPatterns>,
     /// Actions this Extension offers on other Extensions' Items, by Item kind
     /// or by Identity.
     pub contributed_actions: Vec<ContributedAction>,
@@ -95,7 +101,8 @@ impl Manifest {
     ///
     /// [`Error::Manifest`] if `toml` doesn't parse, has a key the Manifest
     /// doesn't know, or breaks a rule: an invalid name, an empty `command`, a
-    /// `word` that isn't one word, or a `live_query` that routes nothing.
+    /// `word` that isn't one word, a `live_query` that routes nothing, or a
+    /// `selected_text` with no pattern.
     ///
     /// # Examples
     ///
@@ -143,6 +150,21 @@ pub struct LiveQueries {
     /// query whose real matches leave rows on screen empty, and its results,
     /// but for an answer, rank below every real match.
     pub fallback: bool,
+}
+
+/// Which Selected text is sent to the Extension, to answer with Readings.
+///
+/// ```toml
+/// [selected_text]
+/// patterns = ['^#\d+$', '^[\w.-]+/[\w.-]+#\d+$']
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "SelectedTextToml")]
+pub struct SelectedTextPatterns {
+    /// Text that matches one of these regular expressions (Rust `regex`
+    /// syntax), anywhere unless anchored, is sent whole. The Daemon refuses a
+    /// Manifest whose pattern doesn't compile.
+    pub patterns: Vec<String>,
 }
 
 /// An Action offered on other Extensions' Items: every Item of one kind, or
@@ -199,6 +221,8 @@ enum ManifestError {
     NotOneWord(String),
     #[error("`live_query` needs at least one prefix or trigger, or `fallback`")]
     RoutesNothing,
+    #[error("`selected_text` needs at least one pattern; leave it out to read none")]
+    ReadsNothing,
     #[error("Contributed action `{0}` needs `kind`, or `targeted = true` for the Identities the Extension names")]
     OfferedOnNothing(String),
     #[error("Contributed action `{0}` has both `kind` and `targeted = true`; it is offered by one or the other")]
@@ -216,6 +240,8 @@ struct ManifestToml {
     command: Vec<String>,
     #[serde(default)]
     live_query: Option<LiveQueries>,
+    #[serde(default)]
+    selected_text: Option<SelectedTextPatterns>,
     #[serde(default)]
     contributed_actions: Vec<ContributedAction>,
     #[serde(default)]
@@ -278,6 +304,7 @@ impl TryFrom<ManifestToml> for Manifest {
             description: toml.description,
             command: toml.command,
             live_query: toml.live_query,
+            selected_text: toml.selected_text,
             contributed_actions: toml.contributed_actions,
             action_catalog: toml.action_catalog,
             word: toml.word,
@@ -314,6 +341,24 @@ impl TryFrom<LiveQueriesToml> for LiveQueries {
             triggers: toml.triggers,
             debounce_ms: toml.debounce_ms,
             fallback: toml.fallback,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectedTextToml {
+    patterns: Vec<String>,
+}
+
+impl TryFrom<SelectedTextToml> for SelectedTextPatterns {
+    type Error = ManifestError;
+    fn try_from(toml: SelectedTextToml) -> Result<Self, ManifestError> {
+        if toml.patterns.is_empty() {
+            return Err(ManifestError::ReadsNothing);
+        }
+        Ok(SelectedTextPatterns {
+            patterns: toml.patterns,
         })
     }
 }

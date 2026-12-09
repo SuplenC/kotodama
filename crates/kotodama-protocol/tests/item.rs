@@ -58,6 +58,12 @@ fn a_shared_kind_item_carries_its_field() {
                 url: "https://example.org".into(),
             },
         ),
+        (
+            r#""kind": "text", "text": "+475,237 -331,601""#,
+            ItemKind::Text {
+                text: "+475,237 -331,601".into(),
+            },
+        ),
     ];
     for (json, kind) in cases {
         assert_eq!(decode(&item_json(json)).unwrap().kind, kind, "{json}");
@@ -73,6 +79,7 @@ fn a_shared_kind_item_without_its_field_is_rejected() {
         ("project", "path"),
         ("window", "address"),
         ("url", "url"),
+        ("text", "text"),
     ] {
         let err = decode(&item_json(&format!(r#""kind": "{kind}""#))).unwrap_err();
         assert!(err.contains(&format!("`{kind}` Item needs `{field}`")), "{kind}: {err}");
@@ -184,4 +191,42 @@ fn an_item_reference_carries_the_kind_fields_but_not_the_title() {
             .to_string()
             .contains("`project` Item needs `path`")
     );
+}
+
+#[test]
+fn a_reference_to_plain_text_carries_the_text_whole() {
+    let text = "line one\nline two";
+    let reference = ItemRef {
+        id: "selected-text".into(),
+        kind: ItemKind::Text { text: text.into() },
+    };
+
+    for format in WireFormat::ALL {
+        let bytes = format.encode(&reference).unwrap();
+        assert_eq!(format.decode::<ItemRef>(&bytes).unwrap(), reference, "{format:?}");
+    }
+}
+
+#[test]
+fn plain_text_prints_redacted_in_debug_output() {
+    let text = "+475,237 -331,601";
+    let kind = ItemKind::Text { text: text.into() };
+    let reference = ItemRef {
+        id: "selected-text".into(),
+        kind: kind.clone(),
+    };
+    let item = decode(&item_json(&format!(r#""kind": "text", "text": "{text}""#))).unwrap();
+
+    let printed = [
+        format!("{kind:?}"),
+        format!("{kind:#?}"),
+        format!("{reference:?}"),
+        format!("{item:?}"),
+    ];
+
+    assert_eq!(printed[0], "Text { text: <redacted> }");
+    for printed in printed {
+        assert!(!printed.contains(text), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
 }

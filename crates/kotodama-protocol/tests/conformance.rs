@@ -162,6 +162,10 @@ fn to_extension_messages() -> Vec<ToExtension> {
         ToExtension::Rejected {
             reason: "Item `a` has no Actions".into(),
         },
+        ToExtension::SelectedText {
+            id: 4,
+            text: "  żółw  \n1,234 + 5".into(),
+        },
     ]
 }
 
@@ -422,6 +426,24 @@ fn job_and_status_messages() -> Vec<FromExtension> {
             action: "remove".into(),
             identities: vec![],
         },
+        FromExtension::Readings {
+            selected_text: 4,
+            readings: vec![Reading {
+                item: Item {
+                    id: "sum".into(),
+                    kind: ItemKind::Text { text: "1,239".into() },
+                    subtitle: Some("1,234 + 5".into()),
+                    ..items()[0].clone()
+                },
+                sort: "maths".into(),
+            }],
+            done: false,
+        },
+        FromExtension::Readings {
+            selected_text: 4,
+            readings: vec![],
+            done: true,
+        },
     ]
 }
 
@@ -439,9 +461,10 @@ fn to_extension_variant(message: &ToExtension) -> usize {
         ToExtension::FilterView { .. } => 6,
         ToExtension::ActionCatalog { .. } => 7,
         ToExtension::Rejected { .. } => 8,
+        ToExtension::SelectedText { .. } => 9,
     }
 }
-const TO_EXTENSION_VARIANTS: usize = 9;
+const TO_EXTENSION_VARIANTS: usize = 10;
 
 fn from_extension_variant(message: &FromExtension) -> usize {
     match message {
@@ -458,12 +481,13 @@ fn from_extension_variant(message: &FromExtension) -> usize {
         FromExtension::WithdrawPick { .. } => 10,
         FromExtension::Status { .. } => 11,
         FromExtension::TargetAction { .. } => 12,
+        FromExtension::Readings { .. } => 13,
     }
 }
-const FROM_EXTENSION_VARIANTS: usize = 13;
+const FROM_EXTENSION_VARIANTS: usize = 14;
 
 fn to_front_end_messages() -> Vec<ToFrontEnd> {
-    [results_messages(), menu_and_view_messages()].concat()
+    [results_messages(), status_messages(), menu_and_view_messages()].concat()
 }
 
 fn results_messages() -> Vec<ToFrontEnd> {
@@ -531,7 +555,7 @@ fn path_completions() -> Vec<PathCompletion> {
     ]
 }
 
-fn menu_and_view_messages() -> Vec<ToFrontEnd> {
+fn status_messages() -> Vec<ToFrontEnd> {
     vec![
         ToFrontEnd::Status {
             down: vec!["calculator".into()],
@@ -539,7 +563,21 @@ fn menu_and_view_messages() -> Vec<ToFrontEnd> {
                 about: "extension calculator".into(),
                 message: "its program doesn't exist".into(),
             }],
+            selected_text: None,
         },
+        ToFrontEnd::Status {
+            down: vec![],
+            problems: vec![],
+            selected_text: Some(SelectedTextReaders {
+                sent_to: vec!["calculator".into(), "web-search".into()],
+                refused: vec![],
+            }),
+        },
+    ]
+}
+
+fn menu_and_view_messages() -> Vec<ToFrontEnd> {
+    vec![
         ToFrontEnd::Close,
         ToFrontEnd::ActionFailed {
             message: "no network".into(),
@@ -689,6 +727,7 @@ fn from_front_end_messages() -> Vec<FromFrontEnd> {
             field: "config".into(),
             text: "~".into(),
         },
+        FromFrontEnd::Hidden,
     ]
 }
 
@@ -731,9 +770,10 @@ fn from_front_end_variant(message: &FromFrontEnd) -> usize {
         FromFrontEnd::Undo { .. } => 10,
         FromFrontEnd::Shown => 11,
         FromFrontEnd::CompletePath { .. } => 12,
+        FromFrontEnd::Hidden => 13,
     }
 }
-const FROM_FRONT_END_VARIANTS: usize = 13;
+const FROM_FRONT_END_VARIANTS: usize = 14;
 
 /// The row the Daemon shows for an Alias whose Item it can't run: the Item
 /// as last seen, with its Actions taken off.
@@ -1163,5 +1203,28 @@ fn config_values_json_cannot_express_are_rejected() {
         WireFormat::Json
             .decode::<ToExtension>(br#"{"config": {"x": 18446744073709551615}}"#)
             .is_err()
+    );
+}
+
+#[test]
+fn the_selected_text_prints_redacted_in_debug_output() {
+    let message = ToExtension::SelectedText {
+        id: 4,
+        text: "+475,237 -331,601".into(),
+    };
+
+    assert_eq!(format!("{message:?}"), "SelectedText { id: 4, text: <redacted> }");
+}
+
+#[test]
+fn a_message_without_the_selected_text_prints_in_full() {
+    let message = ToExtension::FilterView {
+        view: "notes".into(),
+        text: "groceries".into(),
+    };
+
+    assert_eq!(
+        format!("{message:?}"),
+        r#"FilterView { view: "notes", text: "groceries" }"#
     );
 }

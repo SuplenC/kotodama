@@ -134,6 +134,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             FromExtension::JobProgress(job) => self.job_progress(id, &name, job),
             FromExtension::RequestActionCatalog => self.send_catalog(id, &name),
             FromExtension::TargetAction { action, identities } => self.target_action(id, &name, &action, identities),
+            // Readings count only as the answer to a `SelectedText` the
+            // Daemon waits on, and it waits on none.
+            FromExtension::Readings { .. } => {}
         }
     }
 

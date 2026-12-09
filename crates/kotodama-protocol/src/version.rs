@@ -85,7 +85,8 @@ impl Since for ToExtension {
             | ToExtension::ViewPopped { .. }
             | ToExtension::FilterView { .. }
             | ToExtension::ActionCatalog { .. }
-            | ToExtension::Rejected { .. } => 0,
+            | ToExtension::Rejected { .. }
+            | ToExtension::SelectedText { .. } => 0,
         }
     }
 }
@@ -129,6 +130,7 @@ impl Since for ItemKind {
             | ItemKind::Project { .. }
             | ItemKind::Window { .. }
             | ItemKind::Url { .. }
+            | ItemKind::Text { .. }
             | ItemKind::Namespaced(_) => 0,
         }
     }

@@ -161,6 +161,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         session.send(ToFrontEnd::Status {
             down: self.down.clone(),
             problems: self.problems.sent.clone(),
+            selected_text: None,
         });
         if let Some(offer) = self.latest_undo().and_then(Undoable::offer) {
             session.send(offer);
@@ -295,6 +296,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 }
             }
             FromFrontEnd::Undo { change } => self.undo(change),
+            // Nothing the Daemon does depends on a menu hiding.
+            FromFrontEnd::Hidden => {}
             FromFrontEnd::Shown => {
                 self.shown_last = Some(id);
                 self.shown(id, now);

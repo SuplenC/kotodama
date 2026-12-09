@@ -66,7 +66,8 @@ Runs one of the Extension's Actions on an Item: its own, or another Extension's 
       "desktop_id": null,
       "path": "/a/project",
       "address": null,
-      "url": null
+      "url": null,
+      "text": null
     },
     "arguments": {
       "version": "1.23"
@@ -166,6 +167,19 @@ The Daemon refused something the Extension sent, and says why in words for its a
 }
 ```
 
+### `selected_text`
+
+The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns match it. Answer with `readings` naming the same `id`. Keep none of it once answered.
+
+```json
+{
+  "selected_text": {
+    "id": 6,
+    "text": "+475,237 -331,601"
+  }
+}
+```
+
 ## From an Extension to the Daemon: `FromExtension`
 
 What an Extension writes. An optional field can be left out; [extensions.md](extensions.md) says which fields each message needs.
@@ -223,7 +237,8 @@ Indexes Items. An Item whose id was sent before replaces the old one, which is h
         "weak_keywords": [
           "org.mozilla.firefox"
         ],
-        "yields": true
+        "yields": true,
+        "text": null
       }
     ]
   }
@@ -300,7 +315,8 @@ Results for Live query `live_query`, in as many batches as you like; `done` says
           "weak_keywords": [
             "org.mozilla.firefox"
           ],
-          "yields": true
+          "yields": true,
+          "text": null
         },
         "score": 0.75,
         "answer": true
@@ -454,6 +470,72 @@ Offers the Contributed action `action`, declared with `targeted = true` in the M
       "app:firefox.desktop",
       "app:gimp.desktop"
     ]
+  }
+}
+```
+
+### `readings`
+
+Answers `selected_text` with the same id: Readings, in as many batches as you like, each an Item and the `sort` of what it recognised. Mark the last `done`, even with none, as the menu waits for it before it opens, for 30 ms at most.
+
+```json
+{
+  "readings": {
+    "selected_text": 6,
+    "readings": [
+      {
+        "item": {
+          "id": "id",
+          "kind": "text",
+          "desktop_id": null,
+          "path": null,
+          "address": null,
+          "url": null,
+          "identity": "app:firefox.desktop",
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "icon": "icon",
+          "names": [
+            "go"
+          ],
+          "keywords": [
+            "browser"
+          ],
+          "actions": [
+            {
+              "id": "open",
+              "title": "Open",
+              "shortcut": "ctrl+o",
+              "arguments": [
+                {
+                  "name": "version",
+                  "placeholder": "1.23",
+                  "optional": true,
+                  "kind": "file",
+                  "accept": [
+                    "conf"
+                  ]
+                }
+              ],
+              "confirm": true,
+              "keywords": [
+                "launch"
+              ],
+              "role": "destructive"
+            }
+          ],
+          "hidden": true,
+          "app_only": true,
+          "weak_keywords": [
+            "org.mozilla.firefox"
+          ],
+          "yields": true,
+          "text": "+475,237 -331,601"
+        },
+        "sort": "maths"
+      }
+    ],
+    "done": true
   }
 }
 ```
@@ -624,7 +706,8 @@ An application, by its desktop file id.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -678,7 +761,8 @@ A file, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -732,7 +816,8 @@ A folder, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -786,7 +871,8 @@ A project's folder, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -840,7 +926,8 @@ An open window, by the compositor's address for it.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -894,7 +981,63 @@ A web address.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
+}
+```
+
+### `Text`
+
+Plain text, whole, such as the Daemon's row for the Selected text. Contributed actions on `text` get the text when they run; a Front end may get it cut short.
+
+```json
+{
+  "id": "id",
+  "kind": "text",
+  "desktop_id": null,
+  "path": null,
+  "address": null,
+  "url": null,
+  "identity": "app:firefox.desktop",
+  "title": "Title",
+  "subtitle": "Subtitle",
+  "icon": "icon",
+  "names": [
+    "go"
+  ],
+  "keywords": [
+    "browser"
+  ],
+  "actions": [
+    {
+      "id": "open",
+      "title": "Open",
+      "shortcut": "ctrl+o",
+      "arguments": [
+        {
+          "name": "version",
+          "placeholder": "1.23",
+          "optional": true,
+          "kind": "file",
+          "accept": [
+            "conf"
+          ]
+        }
+      ],
+      "confirm": true,
+      "keywords": [
+        "launch"
+      ],
+      "role": "destructive"
+    }
+  ],
+  "hidden": true,
+  "app_only": true,
+  "weak_keywords": [
+    "org.mozilla.firefox"
+  ],
+  "yields": true,
+  "text": "+475,237 -331,601"
 }
 ```
 
@@ -948,7 +1091,8 @@ Any other kind belongs to one Extension and is named `<extension>.<kind>`, witho
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -1009,7 +1153,8 @@ Items to pick from, whose Actions run like a Result's. Typing filters them in th
         "weak_keywords": [
           "org.mozilla.firefox"
         ],
-        "yields": true
+        "yields": true,
+        "text": null
       }
     ],
     "filters_itself": true
@@ -1481,6 +1626,14 @@ Asks for the paths that complete what is typed into a form's file field.
 }
 ```
 
+### `hidden`
+
+The menu stopped being visible, however it closed. With `shown`, it tells the Daemon whether `toggle` opens the menu, and that text highlighted meanwhile was highlighted in the menu.
+
+```json
+"hidden"
+```
+
 ## From the Daemon to a Front end: `ToFrontEnd`
 
 Extensions never see these either.
@@ -1541,7 +1694,8 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
           "weak_keywords": [
             "org.mozilla.firefox"
           ],
-          "yields": true
+          "yields": true,
+          "text": null
         },
         "contributed": [
           {
@@ -1602,7 +1756,7 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
 
 ### `status`
 
-The Extensions that are down, and the problems the user can fix.
+The Extensions that are down, the problems the user can fix, and which Extensions get the Selected text and which are refused it; `selected_text` is `null` when the user turned it off.
 
 ```json
 {
@@ -1615,7 +1769,15 @@ The Extensions that are down, and the problems the user can fix.
         "about": "history.half_life_days in ~/.config/kotodama/config.toml",
         "message": "should be a number of days above 0"
       }
-    ]
+    ],
+    "selected_text": {
+      "sent_to": [
+        "calculator"
+      ],
+      "refused": [
+        "notes"
+      ]
+    }
   }
 }
 ```

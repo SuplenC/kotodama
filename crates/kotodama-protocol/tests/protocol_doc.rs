@@ -82,7 +82,7 @@ const SECTIONS: [(&str, &str, &str); 11] = [
 
 /// What each sample is for, by its label in the layout.
 fn describe(label: &str) -> Option<&'static str> {
-    if let Some(words) = describe_form_input(label) {
+    if let Some(words) = describe_form_input(label).or_else(|| describe_item(label)) {
         return Some(words);
     }
     if label.starts_with("ToExtension::") || label.starts_with("FromExtension::") {
@@ -101,16 +101,6 @@ fn describe(label: &str) -> Option<&'static str> {
         }
         "Clipboard::text" => "Text.",
         "Clipboard::image" => "An image: its MIME type, and its bytes, base64 in JSON and MessagePack.",
-        "Item::App" => "An application, by its desktop file id.",
-        "Item::File" => "A file, by its absolute path.",
-        "Item::Folder" => "A folder, by its absolute path.",
-        "Item::Project" => "A project's folder, by its absolute path.",
-        "Item::Window" => "An open window, by the compositor's address for it.",
-        "Item::Url" => "A web address.",
-        "Item::Namespaced" => {
-            "Any other kind belongs to one Extension and is named `<extension>.<kind>`, without a field of its \
-             own."
-        }
         "ViewContent::list" => {
             "Items to pick from, whose Actions run like a Result's. Typing filters them in the Daemon, unless \
              `filters_itself` is set: then the Extension gets `filter_view`."
@@ -146,13 +136,20 @@ fn describe(label: &str) -> Option<&'static str> {
         "FromFrontEnd::toggle" => "Asks a menu to open or close, as `kotodama toggle` does.",
         "FromFrontEnd::undo" => "Undoes the change `offer_undo` offered.",
         "FromFrontEnd::shown" => "The menu became visible.",
+        "FromFrontEnd::hidden" => {
+            "The menu stopped being visible, however it closed. With `shown`, it tells the Daemon whether \
+             `toggle` opens the menu, and that text highlighted meanwhile was highlighted in the menu."
+        }
         "FromFrontEnd::complete_path" => "Asks for the paths that complete what is typed into a form's file field.",
         "ToFrontEnd::results" => {
             "The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names \
              the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without \
              it, Enter runs the Item's first own Action."
         }
-        "ToFrontEnd::status" => "The Extensions that are down, and the problems the user can fix.",
+        "ToFrontEnd::status" => {
+            "The Extensions that are down, the problems the user can fix, and which Extensions get the Selected \
+             text and which are refused it; `selected_text` is `null` when the user turned it off."
+        }
         "ToFrontEnd::close" => "Close the menu, then answer `closed`.",
         "ToFrontEnd::action_failed" => "An Action failed; show `message` and stay open.",
         "ToFrontEnd::push_view" => "Push an Extension's View, with the Contributed actions on its Items.",
@@ -175,6 +172,27 @@ fn describe(label: &str) -> Option<&'static str> {
             "The paths that complete the text typed into a file field, best first: the entries of the directory \
              typed, or with nothing typed the newest files the field takes from the download, documents and \
              desktop directories."
+        }
+        _ => return None,
+    })
+}
+
+/// The words for a sample of an Item, by its kind.
+fn describe_item(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "Item::App" => "An application, by its desktop file id.",
+        "Item::File" => "A file, by its absolute path.",
+        "Item::Folder" => "A folder, by its absolute path.",
+        "Item::Project" => "A project's folder, by its absolute path.",
+        "Item::Window" => "An open window, by the compositor's address for it.",
+        "Item::Url" => "A web address.",
+        "Item::Text" => {
+            "Plain text, whole, such as the Daemon's row for the Selected text. Contributed actions on `text` get \
+             the text when they run; a Front end may get it cut short."
+        }
+        "Item::Namespaced" => {
+            "Any other kind belongs to one Extension and is named `<extension>.<kind>`, without a field of its \
+             own."
         }
         _ => return None,
     })
@@ -245,6 +263,10 @@ fn describe_extension_message(label: &str) -> Option<&'static str> {
              `action_catalog = true`, after it sent `request_action_catalog` and again whenever the catalog \
              changes."
         }
+        "ToExtension::selected_text" => {
+            "The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns \
+             match it. Answer with `readings` naming the same `id`. Keep none of it once answered."
+        }
         "ToExtension::rejected" => {
             "The Daemon refused something the Extension sent, and says why in words for its author: a message \
              that doesn't decode, an Item of another Extension's kind, a request it may not make. What was \
@@ -288,6 +310,11 @@ fn describe_extension_message(label: &str) -> Option<&'static str> {
             "Whether the Extension can do anything now, sent whenever that changes. The search shows its app's \
              entry Item only while it can. `note`, shown on the app's intro card, says why it can't, or what \
              the user should know. Send it again after every start."
+        }
+        "FromExtension::readings" => {
+            "Answers `selected_text` with the same id: Readings, in as many batches as you like, each an Item and \
+             the `sort` of what it recognised. Mark the last `done`, even with none, as the menu waits for it \
+             before it opens, for 30 ms at most."
         }
         "FromExtension::target_action" => {
             "Offers the Contributed action `action`, declared with `targeted = true` in the Manifest, on every \

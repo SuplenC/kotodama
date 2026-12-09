@@ -5,8 +5,8 @@
 //! # Owns
 //!
 //! - [`FromFrontEnd`], [`ToFrontEnd`], and what they carry: [`ShownResult`], [`PathCompletion`],
-//!   [`FieldError`], [`Scope`] and its [`Intro`], [`Problem`], [`ListMatch`], the references to a
-//!   Result and an Action.
+//!   [`FieldError`], [`Scope`] and its [`Intro`], [`Problem`], [`SelectedTextReaders`],
+//!   [`ListMatch`], the references to a Result and an Action.
 //! - Where the Daemon's socket is: [`socket_path`].
 //!
 //! # Not here
@@ -114,6 +114,13 @@ pub enum FromFrontEnd {
         field: String,
         text: String,
     },
+    /// The menu stopped being visible, however it closed: Esc,
+    /// [`ToFrontEnd::Toggle`] or [`ToFrontEnd::Close`] among the ways. A
+    /// Front end should send it every time, as it sends
+    /// [`FromFrontEnd::Shown`]: from the two the Daemon knows whether a
+    /// `toggle` opens the menu, and that text highlighted while it showed was
+    /// highlighted in the menu.
+    Hidden,
 }
 
 /// From the Daemon to a Front end.
@@ -144,6 +151,10 @@ pub enum ToFrontEnd {
         /// start or keeps stopping. Empty when nothing is.
         #[serde(default)]
         problems: Vec<Problem>,
+        /// Which Extensions get the Selected text, and which the user
+        /// refused it; `None` when the user turned the Selected text off.
+        #[serde(default)]
+        selected_text: Option<SelectedTextReaders>,
     },
     /// Close the menu, then answer [`FromFrontEnd::Closed`].
     Close,
@@ -329,6 +340,19 @@ impl TryFrom<ShownResultOwned> for ShownResult {
             primary: wire.primary,
         })
     }
+}
+
+/// The Extensions that get the Selected text, and those refused it, as
+/// [`ToFrontEnd::Status`] lists them, each by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedTextReaders {
+    /// Every Extension that gets the text and isn't refused: one whose
+    /// Manifest's `[selected_text]` patterns match it is sent it as the menu
+    /// opens, and one with a Contributed action on `text` gets it when the
+    /// user runs that Action on the Daemon's row for it.
+    pub sent_to: Vec<String>,
+    /// Those the user's config refuses it, which get it neither way.
+    pub refused: Vec<String>,
 }
 
 /// One thing the user should fix, as [`ToFrontEnd::Status`] lists it.

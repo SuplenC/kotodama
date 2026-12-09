@@ -70,6 +70,8 @@ pub mod prost {
         pub weak_keywords: Vec<String>,
         #[prost(bool, tag = "17")]
         pub yields: bool,
+        #[prost(string, optional, tag = "18")]
+        pub text: Option<String>,
     }
 
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -223,6 +225,7 @@ pub mod prost {
             }
             real::ItemKind::Window { address } => mirror.address = Some(address.clone()),
             real::ItemKind::Url { url } => mirror.url = Some(url.clone()),
+            real::ItemKind::Text { text } => mirror.text = Some(text.clone()),
             real::ItemKind::Namespaced(_) => {}
         }
         mirror
@@ -336,6 +339,7 @@ pub mod musli {
         pub app_only: bool,
         pub weak_keywords: Vec<String>,
         pub yields: bool,
+        pub text: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Encode, Decode, Serialize, Deserialize)]
@@ -425,6 +429,7 @@ pub mod musli {
             app_only: mirror.app_only,
             weak_keywords: mirror.weak_keywords,
             yields: mirror.yields,
+            text: mirror.text,
         }
     }
 
@@ -525,6 +530,7 @@ pub mod bilrost {
         pub app_only: bool,
         pub weak_keywords: Vec<String>,
         pub yields: bool,
+        pub text: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, ::bilrost::Message)]
@@ -653,6 +659,7 @@ pub mod bilrost {
             app_only: mirror.app_only,
             weak_keywords: mirror.weak_keywords,
             yields: mirror.yields,
+            text: mirror.text,
         }
     }
 

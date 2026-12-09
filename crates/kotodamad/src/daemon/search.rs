@@ -153,6 +153,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             self.broadcast(|| ToFrontEnd::Status {
                 down: self.down.clone(),
                 problems: self.problems.sent.clone(),
+                selected_text: None,
             });
         }
     }

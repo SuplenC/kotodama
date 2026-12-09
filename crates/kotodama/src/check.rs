@@ -122,6 +122,7 @@ mod tests {
                 .send(&ToFrontEnd::Status {
                     down: Vec::new(),
                     problems,
+                    selected_text: None,
                 })
                 .unwrap();
         });

@@ -339,7 +339,8 @@ impl Seen {
             FromExtension::RequestActionCatalog
             | FromExtension::PopView { .. }
             | FromExtension::JobProgress(_)
-            | FromExtension::WithdrawPick { .. } => {}
+            | FromExtension::WithdrawPick { .. }
+            | FromExtension::Readings { .. } => {}
         }
         findings
     }

@@ -9,6 +9,7 @@ fn a_shared_kinds_index_is_its_place_among_the_shared_kinds() {
         ItemKind::Project { path: "/x".into() },
         ItemKind::Window { address: "x".into() },
         ItemKind::Url { url: "x".into() },
+        ItemKind::Text { text: "x".into() },
     ];
     assert_eq!(kinds.len(), SHARED_KINDS.len());
     for kind in &kinds {
