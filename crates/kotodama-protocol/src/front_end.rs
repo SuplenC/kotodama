@@ -278,9 +278,10 @@ pub struct PathCompletion {
 
 /// One Result as the Front end shows it.
 ///
-/// Its `Debug` prints the Item's kind and `<redacted>` for the rest of the
-/// Item: a Reading's row shows a result worked out from the Selected text,
-/// and its id may hold the text, and nothing in a row tells it from another.
+/// Its `Debug` prints the name of the Item's kind and `<redacted>` for the
+/// rest of the Item: a Reading's row shows a result worked out from the
+/// Selected text, and its id, and a link's or a path's kind, may hold the
+/// text.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ShownResultOwned")]
 pub struct ShownResult {
@@ -320,7 +321,7 @@ impl fmt::Debug for ShownResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ShownResult")
             .field("extension", &self.extension)
-            .field("kind", &self.item.kind)
+            .field("kind", &self.item.kind.name())
             .field("item", &format_args!("<redacted>"))
             .field("contributed", &self.contributed)
             .field("highlights", &self.highlights)
