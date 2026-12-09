@@ -43,6 +43,12 @@ fn titles(results: &[kotodama_protocol::LiveResult]) -> Vec<&str> {
     results.iter().map(|result| result.item.title.as_str()).collect()
 }
 
+fn subtitles(results: &[kotodama_protocol::LiveResult]) -> Vec<&str> {
+    (results.iter())
+        .map(|result| result.item.subtitle.as_deref().unwrap_or_default())
+        .collect()
+}
+
 #[test]
 fn minified_json_reads_as_pretty_printed() {
     let json = reading(r#"{"a":[1,2]}"#);
@@ -321,14 +327,7 @@ fn typed_text_gets_its_transforms_and_counts() {
 
     assert_eq!(
         titles(&results),
-        [
-            "HELLO WORLD",
-            "hello world",
-            "Hello World",
-            "11 characters",
-            "2 words",
-            "1 line"
-        ]
+        ["HELLO WORLD", "hello world", "11 characters", "2 words", "1 line"]
     );
     for result in &results {
         assert!(!result.answer);
@@ -353,12 +352,52 @@ fn typed_text_with_whitespace_around_and_lines_is_trimmed_and_sorted() {
 }
 
 #[test]
-fn what_typed_text_reads_as_comes_first() {
-    let results = typed("#ff8800");
+fn what_typed_text_reads_as_is_the_answer() {
+    for (text, answer) in [
+        ("aGVsbG8gd29ybGQ=", "hello world"),
+        ("#ff8800", "rgb(255, 136, 0)"),
+        (r#"{"a":[1,2]}"#, r#"{ ⏎ "a": [ ⏎ 1, ⏎ 2 ⏎ ] ⏎ }"#),
+    ] {
+        let results = typed(text);
 
-    assert_eq!(results[0].item.title, "rgb(255, 136, 0)");
-    assert!(results.iter().all(|result| result.score <= results[0].score));
-    assert!(titles(&results).contains(&"#FF8800"));
+        let answers: Vec<&str> = (results.iter())
+            .filter(|result| result.answer)
+            .map(|result| result.item.title.as_str())
+            .collect();
+        assert_eq!(answers, [answer], "{text}");
+        assert!(results[0].answer, "{text}");
+    }
+}
+
+#[test]
+fn text_that_reads_as_nothing_has_no_answer() {
+    for text in ["hello world", "12345", "Keylog12"] {
+        assert!(typed(text).iter().all(|result| !result.answer), "{text}");
+    }
+}
+
+#[test]
+fn a_case_row_equal_to_the_typed_text_is_not_shown() {
+    assert_eq!(
+        subtitles(&typed("hello world")),
+        ["Uppercase", "Title Case", "Count", "Count", "Count"]
+    );
+    assert_eq!(
+        subtitles(&typed("HELLO")),
+        ["Lowercase", "Title Case", "Count", "Count", "Count"]
+    );
+    assert_eq!(
+        subtitles(&typed("Hello World")),
+        ["Uppercase", "Lowercase", "Count", "Count", "Count"]
+    );
+    assert!(!subtitles(&typed("#ff8800")).contains(&"Lowercase"));
+}
+
+#[test]
+fn text_with_no_cased_letter_has_no_case_rows() {
+    for text in ["12345", "日本語", "— !? —"] {
+        assert_eq!(subtitles(&typed(text)), ["Count", "Count", "Count"], "{text}");
+    }
 }
 
 #[test]
