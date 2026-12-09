@@ -298,8 +298,8 @@ mod primary_selection {
         let (events, _answers) = mpsc::channel();
         let mut wayland = Wayland::on(seatless.display(), events);
         wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
-        // Five connections it couldn't use put the next wait 1.6 s off.
-        seatless.wait_for_gone(5);
+        // Six connections it couldn't use put the next wait 3.2 s off.
+        seatless.wait_for_gone(6);
         drop(seatless);
         let compositor = Compositor::start(socket.clone());
         wayland.output(Output::Copy(Clipboard::Text("copied".into())));
@@ -307,9 +307,12 @@ mod primary_selection {
 
         drop(compositor);
         let compositor = Compositor::start(socket);
-        std::thread::sleep(A_WHILE);
 
-        assert_eq!(compositor.devices(), 1);
+        let until = Instant::now() + Duration::from_secs(3);
+        while compositor.devices() == 0 {
+            assert!(Instant::now() < until, "the wait waited out the backoff");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]
