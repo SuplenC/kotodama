@@ -79,7 +79,7 @@ fn a_signed_sum_reads_as_one_reading_that_groups_thousands_as_the_text_does() {
 fn an_expression_gives_its_result_under_the_text_it_was_read_from() {
     assert_eq!(
         shown(read("475,237 - 331,601")),
-        owned("143,636", "475,237 - 331,601", "maths")
+        owned("143,636", "475,237 − 331,601", "maths")
     );
     assert_eq!(shown(read("2 * (3 + 4)")), owned("14", "2 * (3 + 4)", "maths"));
     assert_eq!(shown(read("1/3")), owned("0.3333333333", "1/3", "maths"));
@@ -170,6 +170,138 @@ fn with_a_decimal_comma_a_list_reads_and_writes_decimals_with_a_comma() {
     assert!(
         read("1,5 2,5").is_none(),
         "a decimal comma where a dot is the separator"
+    );
+}
+
+#[test]
+fn numbers_grouped_with_no_break_or_thin_spaces_are_numbers_and_not_lists_of_their_groups() {
+    for space in ['\u{a0}', '\u{202f}', '\u{2009}'] {
+        let column = format!("1{space}234,50\n2{space}000,00");
+
+        let reading = read_with_comma(&column).unwrap_or_else(|| panic!("{column:?} reads"));
+
+        assert_eq!(reading.title, format!("3{space}234,5"), "{column:?}");
+        assert_eq!(
+            reading.subtitle,
+            format!("2 numbers · average 1{space}617,25 · min 1{space}234,5 · max 2{space}000"),
+            "{column:?}"
+        );
+        assert_eq!(reading.result, "3234,5", "{column:?}");
+    }
+    assert_eq!(
+        read("1\u{a0}234.5 2\u{a0}000").map(|reading| reading.title).as_deref(),
+        Some("3\u{a0}234.5")
+    );
+}
+
+#[test]
+fn an_ascii_space_between_numbers_separates_a_list() {
+    assert_eq!(
+        shown(read("100 200 300")),
+        owned("600", "3 numbers · average 200 · min 100 · max 300", "maths")
+    );
+    assert_eq!(
+        shown(read_with_comma("1 234,50")),
+        owned("235,5", "2 numbers · average 117,75 · min 1 · max 234,5", "maths")
+    );
+}
+
+#[test]
+fn a_trailing_comma_ends_a_list_as_if_it_were_not_there() {
+    for text in ["12, 30, 45,", "12, 30, 45, ", "12,\n30,\n45,\n"] {
+        assert_eq!(
+            shown(read(text)),
+            owned("87", "3 numbers · average 29 · min 12 · max 45", "maths"),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_list_with_commas_between_its_numbers_is_a_list_and_not_a_sum_written_out() {
+    assert_eq!(
+        shown(read("+1, -2")),
+        owned("-1", "2 numbers · average -0.5 · min -2 · max 1", "maths")
+    );
+}
+
+#[test]
+fn a_minus_is_shown_as_the_minus_sign_however_the_text_writes_it() {
+    for text in ["475,237 - 331,601", "+475,237 -331,601", "475,237 − 331,601"] {
+        assert_eq!(
+            read(text).map(|reading| reading.subtitle).as_deref(),
+            Some("475,237 − 331,601"),
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        shown(read("2026-12-25 - 10 days")),
+        owned("Tuesday, 15 December 2026", "2026-12-25 − 10 days", "date")
+    );
+    assert_eq!(shown(read("-5 + 3")), owned("-2", "−5 + 3", "maths"));
+}
+
+/// Numbers that identify something rather than add up.
+const IDENTIFIERS: [&str; 9] = [
+    "+48 123 456 789",
+    "+44 20 7946 0958",
+    "4111 1111 1111 1111",
+    "4111 1111 1111 1111 123",
+    "3782 822463 10005",
+    "61 1090 1014 0000 0712 1981 2874",
+    "022 123 45 67",
+    "12-34",
+    "00-950",
+];
+
+#[test]
+fn a_phone_card_or_account_number_or_a_postal_code_reads_as_nothing() {
+    for text in IDENTIFIERS {
+        assert!(read(text).is_none(), "{text:?}");
+        assert!(read_with_comma(text).is_none(), "{text:?}");
+    }
+}
+
+#[test]
+fn numbers_that_only_look_like_an_identifier_are_still_a_list() {
+    for (text, sum) in [
+        ("+5 +3", "8"),
+        ("+48 -2", "46"),
+        ("1200 1500 1800", "4500"),
+        ("4111\n1111\n1111\n1111", "7444"),
+        ("0 0.5 10", "10.5"),
+    ] {
+        assert_eq!(
+            read(text).map(|reading| reading.title).as_deref(),
+            Some(sum),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn an_expression_over_a_thousand_bytes_reads_as_nothing() {
+    let longest = format!("1 +{}1", " ".repeat(996));
+    let longer = format!("1 +{}1", " ".repeat(997));
+    assert_eq!(longest.len(), 1000);
+
+    assert_eq!(read(&longest).map(|reading| reading.title).as_deref(), Some("2"));
+    assert!(read(&longer).is_none());
+}
+
+#[test]
+fn a_list_too_large_to_add_exactly_reads_as_nothing() {
+    for text in [
+        "170141183460469231731687303715884105727 1",
+        "99999999999999999999999999999999999999 99999999999999999999999999999999999999",
+        "1701411834604692317316873037158841057270 1",
+        "0.1234567890123456789 1",
+    ] {
+        assert!(read(text).is_none(), "{text:?}");
+    }
+    assert_eq!(
+        read("0.123456789012345678 1").map(|reading| reading.title).as_deref(),
+        Some("1.123456789012345678")
     );
 }
 
@@ -331,14 +463,16 @@ fn a_reading_never_prints_what_it_read_or_worked_out() {
 }
 
 /// Selected text the Manifest sends, each one read.
-const SENT: [&str; 14] = [
+const SENT: [&str; 16] = [
     "+475,237 -331,601",
     "475,237 - 331,601",
     "2 * (3 + 4)",
     "12 30 45",
     "12, 30, 45",
     "12\n30\n45\n",
+    "12, 30, 45,",
     "1,234.5\n2,000",
+    "1\u{a0}234.5\n2\u{a0}000",
     "5 km in mi",
     "100 F to C",
     "5 kg + 300 g",

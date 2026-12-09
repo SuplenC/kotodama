@@ -262,3 +262,6 @@ pub fn written_as_sum(text: &str, separator: DecimalSeparator) -> String {
     }
     written
 }
+
+#[cfg(test)]
+mod tests;

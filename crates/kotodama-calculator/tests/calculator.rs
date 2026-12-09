@@ -126,6 +126,14 @@ struct Endpoint {
 
 impl Endpoint {
     fn start() -> Self {
+        let (release, released) = mpsc::channel();
+        drop(release);
+        Self::start_held(released)
+    }
+
+    /// An endpoint that answers each request once `released` gets a message
+    /// or its sender is dropped.
+    fn start_held(released: Receiver<()>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/latest", listener.local_addr().unwrap());
         let (sender, requests) = mpsc::channel();
@@ -139,6 +147,7 @@ impl Endpoint {
                 while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
                     line.clear();
                 }
+                let _ = released.recv();
                 let _ = write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{RATES}",
@@ -159,6 +168,14 @@ impl Endpoint {
             panic!("expected no request, got {request}");
         }
     }
+}
+
+/// A rates URL nothing listens on, so a fetch from it fails at once.
+fn unreachable() -> Table {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/latest", listener.local_addr().unwrap());
+    drop(listener);
+    config(&[("rates_url", Value::String(url))])
 }
 
 fn config(pairs: &[(&str, Value)]) -> Table {
@@ -433,6 +450,35 @@ fn a_selected_text_that_converts_currency_is_read_once_the_rates_are_fetched() {
     assert!(endpoint.requested());
     let titles: Vec<&str> = readings.iter().map(|reading| reading.item.title.as_str()).collect();
     assert_eq!(titles, ["80 EUR"]);
+}
+
+#[test]
+fn a_selected_text_waiting_for_rates_is_dropped_when_the_next_one_arrives() {
+    let (release, released) = mpsc::channel();
+    let endpoint = Endpoint::start_held(released);
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), online(&endpoint));
+    calc.send(ToExtension::SelectedText {
+        id: 5,
+        text: "100 usd to eur".into(),
+    });
+
+    let titles: Vec<String> = calc
+        .read(6, "1 + 1")
+        .into_iter()
+        .map(|reading| reading.item.title)
+        .collect();
+    release.send(()).unwrap();
+
+    assert_eq!(titles, ["2"]);
+    assert!(endpoint.requested());
+    calc.extension.quiet();
+}
+
+#[test]
+fn a_selected_text_waiting_for_rates_is_answered_done_with_no_readings_when_the_fetch_fails() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), unreachable());
+
+    assert!(calc.read(5, "100 usd to eur").is_empty());
 }
 
 #[test]
