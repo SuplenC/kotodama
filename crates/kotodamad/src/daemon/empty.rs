@@ -227,9 +227,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 }
 
-/// `first`, then `ranked`.
-pub(super) fn ahead_of(first: Vec<Source>, ranked: Vec<Source>) -> Vec<Source> {
-    let mut shown = first;
-    shown.extend(ranked);
-    shown
+/// `first`, then `ranked`. With nothing first, `ranked` is used as it is,
+/// so an open with no Selected text costs no copy of it.
+pub(super) fn ahead_of(first: Vec<Source>, mut ranked: Vec<Source>) -> Vec<Source> {
+    if !first.is_empty() {
+        ranked.splice(0..0, first);
+    }
+    ranked
 }
