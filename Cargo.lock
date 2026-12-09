@@ -979,6 +979,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kotodama-text-tools"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "kotodama-extension",
+ "kotodama-protocol",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "kotodama-web-search"
 version = "0.1.0"
 dependencies = [

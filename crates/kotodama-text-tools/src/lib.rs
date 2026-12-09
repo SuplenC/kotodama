@@ -1,0 +1,120 @@
+//! The text tools Bundled extension's work: what it reads in a text, the
+//! Results that offer it, and what each Action copies or pastes.
+//!
+//! A Result carries the text its Actions work on as its kind's text, so an
+//! Action gets it back in `run_action` and the Extension keeps nothing between
+//! messages. That text is the JSON, the colour code or the decoded text a
+//! Reading read, or the text typed in the app; each Action names the form it
+//! copies, such as `copy-pretty` or `copy-hsl`, worked out when it runs.
+//!
+//! # Owns
+//!
+//! - [`readings`]: the Readings of a Selected text.
+//! - [`typed`]: the Results for a text typed in the app.
+//! - [`run`]: what an Action, of a Result or Contributed on any text, does.
+//!
+//! # Not here
+//!
+//! - The protocol loop: `main.rs`.
+//! - The transforms and counts: `transform.rs`. JSON: `json.rs`. Colours: `colour.rs`. Base64 and
+//!   percent-encoding: `decode.rs`.
+
+#![forbid(unsafe_code)]
+
+mod colour;
+mod decode;
+mod form;
+mod json;
+mod results;
+mod transform;
+
+use kotodama_protocol::Clipboard;
+use kotodama_protocol::ItemKind;
+use kotodama_protocol::Outcome;
+use kotodama_protocol::View;
+
+use crate::form::Run;
+pub use crate::results::preview;
+pub use crate::results::readings;
+pub use crate::results::typed;
+
+/// The longest text read, in bytes: the most the Daemon sends as Selected
+/// text. A longer text typed in the app gets no Results, and an Action on a
+/// longer text fails, so every answer stays within a few milliseconds.
+pub const MAX_INPUT: usize = 64 * 1024;
+
+/// The longest result, in bytes, of a form that can grow past its text:
+/// pretty-printed JSON, whose indentation grows with its depth. Twice
+/// [`MAX_INPUT`], as pretty-printing a minified text about doubles it; a
+/// longer one isn't offered. The case transforms grow by at most three
+/// times, Unicode's longest case mapping, and every other form shrinks.
+pub const MAX_OUTPUT: usize = 2 * MAX_INPUT;
+
+/// The most characters of a result a Result's title shows.
+pub const TITLE_CHARS: usize = 120;
+
+/// The id of the View the count Action shows.
+pub const COUNTS_VIEW: &str = "counts";
+
+/// What running an Action comes to.
+#[derive(Debug, PartialEq)]
+pub enum Ran {
+    /// The Action's Outcome.
+    Done(Outcome),
+    /// The counts, as a list View to show, the menu kept open.
+    Counts(View),
+}
+
+/// Why an Action failed. Its message is the failed Outcome's, and holds
+/// nothing of the text.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RunError {
+    /// The Item isn't of the kind `text`.
+    #[error("Text Tools works on text only")]
+    NotText,
+    /// The text is longer than [`MAX_INPUT`], or its result than
+    /// [`MAX_OUTPUT`].
+    #[error("the text is too long for Text Tools, which reads at most 64 kB")]
+    TooLong,
+    /// The text isn't JSON, so it can't be pretty-printed or minified.
+    #[error("the text isn't JSON")]
+    NotJson,
+    /// The text isn't a colour code.
+    #[error("the text isn't a colour code")]
+    NotColour,
+    /// No Action of Text Tools has this id.
+    #[error("Text Tools has no Action `{0}`")]
+    NoAction(String),
+}
+
+impl RunError {
+    fn no_action(action: &str) -> Self {
+        RunError::NoAction(action.to_owned())
+    }
+}
+
+/// Runs the Action `action` on an Item of the kind `item`: a Result's own
+/// Action, on the text it carries, or a Contributed action, on the text of
+/// the Item it runs on.
+///
+/// # Errors
+///
+/// [`RunError`] when the Item has no text, when the text is too long or
+/// isn't of the form the Action reads, or when no Action has the id.
+pub fn run(action: &str, item: &ItemKind) -> Result<Ran, RunError> {
+    let ItemKind::Text { text } = item else {
+        return Err(RunError::NotText);
+    };
+    let run = Run::parse(action).ok_or_else(|| RunError::no_action(action))?;
+    if text.len() > MAX_INPUT {
+        return Err(RunError::TooLong);
+    }
+    Ok(match run {
+        Run::Copy(form) => Ran::Done(Outcome::Copy(Clipboard::Text(form.apply(text)?))),
+        Run::Paste(form) => Ran::Done(Outcome::Paste(Clipboard::Text(form.apply(text)?))),
+        Run::Count => Ran::Counts(results::counts_view(text)),
+    })
+}
+
+#[cfg(test)]
+mod tests;

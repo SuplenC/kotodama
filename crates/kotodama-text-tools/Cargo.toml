@@ -1,0 +1,30 @@
+[package]
+name = "kotodama-text-tools"
+version = "0.1.0"
+description = "The text tools Bundled extension: JSON, colours, Base64 and percent-encoding read from the Selected text, and transforms and counts for any text"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Already in the workspace through kotodama-protocol. Its decoder checks the
+# padding and the trailing bits, which keeps ordinary words from decoding.
+base64 = "0.23.1"
+kotodama-extension = { path = "../kotodama-extension" }
+kotodama-protocol = { path = "../kotodama-protocol" }
+# `IgnoredAny`, so serde_json checks a JSON text without building its values.
+serde = "1.0.230"
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+# Already in the workspace through nucleo. Grapheme clusters and the word
+# boundaries of Unicode's text segmentation: a letter with a combining accent
+# is one character, and `don't` one word.
+unicode-segmentation = "1.13.3"
+
+[dev-dependencies]
+kotodama-extension = { path = "../kotodama-extension", features = ["testing"] }
+# The Manifest's patterns, compiled in the tests as the Daemon compiles them.
+regex = "1.13.1"
+
+[lints]
+workspace = true

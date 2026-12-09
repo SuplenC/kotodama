@@ -1,0 +1,96 @@
+# The text tools Bundled extension. A package installs this directory as
+# `$XDG_DATA_DIRS/kotodama/extensions/text-tools/`, with the
+# `kotodama-text-tools` binary next to this file (or `command` rewritten to its
+# absolute path).
+name = "text-tools"
+description = "JSON, colours, Base64 and percent-encoding read from highlighted text, and upper, lower, title case, trim, sort and counts for any text"
+command = ["./kotodama-text-tools"]
+word = "text"
+title = "Text Tools"
+icon = "accessories-text-editor"
+about = "Paste or type text: Enter copies it transformed or decoded. Highlight text in any window first, and its JSON, colour, Base64 or percent-encoding shows as the menu opens."
+examples = [
+    { query = "{\"a\":[1,2]}", result = "The JSON pretty-printed" },
+    { query = "#ff8800", result = "rgb(255, 136, 0)" },
+    { query = "aGVsbG8gd29ybGQ=", result = "hello world" },
+    { query = "Hello World", result = "HELLO WORLD, hello world, the counts" },
+]
+# Its app answers whatever is typed in it; the search sends it nothing, as
+# every text has an uppercase and nobody searching for an app wants it.
+in_search = false
+
+# Its work is a pass or two over the text, done before the next keystroke.
+[live_query]
+prefixes = ["text "]
+debounce_ms = 0
+
+# Only text it can read is sent: each pattern is a shape of the Readings, and
+# a word a double click selects matches none of them.
+[selected_text]
+patterns = [
+    # A JSON object or array: `{` before a key or `}`, `[` before a value or
+    # `]`, closed by `}` or `]`.
+    '(?s)^\s*(?:\{\s*["}]|\[\s*[\[\]{"\-0-9tfn]).*[\]}]\s*$',
+    # A colour code. `#` and three or four digits without a letter is left
+    # out, as an issue's number.
+    '(?i)^\s*#(?:[0-9a-f]{6}|[0-9a-f]{8}|[0-9]{0,3}[a-f][0-9a-f]{0,3})\s*$',
+    '(?i)^\s*(?:rgba?|hsla?)\s*\([^()]*\)\s*$',
+    # Base64, in either alphabet, perhaps wrapped in lines: at least eight
+    # characters, one of them not a letter, so no word is taken for it.
+    '''(?x)
+    ^\s*
+    (?:
+        [A-Za-z]{7,} [0-9+/_-] [A-Za-z0-9+/_-]*
+      | [A-Za-z]{6}  [0-9+/_-] [A-Za-z0-9+/_-]{1,}
+      | [A-Za-z]{5}  [0-9+/_-] [A-Za-z0-9+/_-]{2,}
+      | [A-Za-z]{4}  [0-9+/_-] [A-Za-z0-9+/_-]{3,}
+      | [A-Za-z]{3}  [0-9+/_-] [A-Za-z0-9+/_-]{4,}
+      | [A-Za-z]{2}  [0-9+/_-] [A-Za-z0-9+/_-]{5,}
+      | [A-Za-z]     [0-9+/_-] [A-Za-z0-9+/_-]{6,}
+      |              [0-9+/_-] [A-Za-z0-9+/_-]{7,}
+    )
+    (?: \r?\n [A-Za-z0-9+/_-]+ )*
+    ={0,2}
+    \s*$''',
+    # Percent-encoded text: one escape is enough.
+    '%[0-9A-Fa-f]{2}',
+]
+
+# The transforms and counts of any text, on the menu's row for the Selected
+# text and on every other Item of the kind `text`. Each copies its result; the
+# row's Enter stays the user's, and typing a keyword makes it this Action.
+[[contributed_actions]]
+kind = "text"
+id = "upper"
+title = "Copy in Uppercase"
+keywords = ["upper", "uppercase", "caps"]
+
+[[contributed_actions]]
+kind = "text"
+id = "lower"
+title = "Copy in Lowercase"
+keywords = ["lower", "lowercase"]
+
+[[contributed_actions]]
+kind = "text"
+id = "title"
+title = "Copy in Title Case"
+keywords = ["title", "titlecase", "capitalize"]
+
+[[contributed_actions]]
+kind = "text"
+id = "trim"
+title = "Copy Trimmed"
+keywords = ["trim", "strip"]
+
+[[contributed_actions]]
+kind = "text"
+id = "sort"
+title = "Copy with Lines Sorted"
+keywords = ["sort"]
+
+[[contributed_actions]]
+kind = "text"
+id = "count"
+title = "Count Characters, Words and Lines"
+keywords = ["count", "length", "wc"]
