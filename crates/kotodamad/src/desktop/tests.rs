@@ -385,7 +385,16 @@ mod primary_selection {
             wayland.read_selection(id, Instant::now() + WAIT);
             answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
         }
-        let own: Vec<OsString> = waiting_threads().difference(&before).cloned().collect();
+        // A thread takes its name once it runs, which may be a moment after
+        // it is started.
+        let until = Instant::now() + PATIENCE;
+        let own = loop {
+            let own: Vec<OsString> = waiting_threads().difference(&before).cloned().collect();
+            if !own.is_empty() || Instant::now() >= until {
+                break own;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
         assert_eq!(own.len(), 1, "{own:?}");
 
         drop(wayland);
