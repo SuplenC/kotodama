@@ -9,6 +9,8 @@
 //!
 //! - Which transforms a Result offers, and their Actions: `results.rs` and `form.rs`.
 
+use std::ops::ControlFlow;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How long a text is, as a reader counts.
@@ -31,24 +33,91 @@ pub fn lower(text: &str) -> String {
     text.to_lowercase()
 }
 
-/// Each word with its first letter uppercase and the rest lowercase. Words
-/// are Unicode's, so `don't` is one word, and an accent that combines with a
-/// letter stays on it.
+/// Each word with its first letter in titlecase and the rest lowercase.
+/// Words are Unicode's, so `don't` is one word, and an accent that combines
+/// with a letter stays on it.
 pub fn title(text: &str) -> String {
     let mut titled = String::with_capacity(text.len());
-    for segment in text.split_word_bounds() {
-        let mut chars = segment.chars();
-        match chars.next() {
-            Some(first) if first.is_alphabetic() => {
-                titled.extend(first.to_uppercase());
-                for rest in chars {
-                    titled.extend(rest.to_lowercase());
-                }
+    let _ = write_title(text, &mut |piece| {
+        titled.push_str(piece);
+        ControlFlow::Continue(())
+    });
+    titled
+}
+
+/// Writes `text` in title case to `emit`, a piece at a time, which may stop
+/// it.
+fn write_title(text: &str, emit: &mut impl FnMut(&str) -> ControlFlow<()>) -> ControlFlow<()> {
+    let mut buffer = [0; 4];
+    for word in text.split_word_bounds() {
+        let mut chars = word.chars();
+        let Some(first) = chars.next().filter(|first| first.is_alphabetic()) else {
+            emit(word)?;
+            continue;
+        };
+        titlecase(first, emit)?;
+        if word.contains('Σ') {
+            // HAZARD: lowercase the word whole and drop its first letter. A
+            // capital sigma is the one letter whose lowercase depends on what
+            // is around it, `ς` at the end of a word and `σ` elsewhere, and
+            // the rest alone has lost the letter before it.
+            let lowered = word.to_lowercase();
+            let first_len: usize = first.to_lowercase().map(char::len_utf8).sum();
+            emit(&lowered[first_len..])?;
+        } else {
+            for lower in chars.flat_map(char::to_lowercase) {
+                emit(lower.encode_utf8(&mut buffer))?;
             }
-            _ => titled.push_str(segment),
         }
     }
-    titled
+    ControlFlow::Continue(())
+}
+
+/// Writes `letter` in titlecase, as Unicode's `UnicodeData.txt` and
+/// `SpecialCasing.txt` map it. It is the uppercase for most letters, but for
+/// a digraph, whose titlecase is a capital and a small letter (`ǆ` gives
+/// `ǅ`), a letter whose uppercase is several letters (`ß` gives `Ss`, `ﬁ`
+/// gives `Fi`), Georgian, whose capitals are for headings only, and Greek with
+/// a subscript iota, which keeps it.
+fn titlecase(letter: char, emit: &mut impl FnMut(&str) -> ControlFlow<()>) -> ControlFlow<()> {
+    let mut buffer = [0; 4];
+    let titled = match letter {
+        'Ǆ' | 'ǅ' | 'ǆ' => "ǅ",
+        'Ǉ' | 'ǈ' | 'ǉ' => "ǈ",
+        'Ǌ' | 'ǋ' | 'ǌ' => "ǋ",
+        'Ǳ' | 'ǲ' | 'ǳ' => "ǲ",
+        'ŉ' => "ʼN",
+        '\u{10D0}'..='\u{10FA}' | '\u{10FD}'..='\u{10FF}' => &*letter.encode_utf8(&mut buffer),
+        // Each small letter with a subscript iota sits eight before its
+        // titlecase, which is its own titlecase.
+        '\u{1F80}'..='\u{1FAF}' => {
+            let titled = char::from_u32(u32::from(letter) | 0x8).unwrap_or(letter);
+            &*titled.encode_utf8(&mut buffer)
+        }
+        '\u{1FB3}' | '\u{1FBC}' => "\u{1FBC}",
+        '\u{1FC3}' | '\u{1FCC}' => "\u{1FCC}",
+        '\u{1FF3}' | '\u{1FFC}' => "\u{1FFC}",
+        '\u{1FB2}' => "\u{1FBA}\u{345}",
+        '\u{1FB4}' => "\u{386}\u{345}",
+        '\u{1FB7}' => "\u{391}\u{342}\u{345}",
+        '\u{1FC2}' => "\u{1FCA}\u{345}",
+        '\u{1FC4}' => "\u{389}\u{345}",
+        '\u{1FC7}' => "\u{397}\u{342}\u{345}",
+        '\u{1FF2}' => "\u{1FFA}\u{345}",
+        '\u{1FF4}' => "\u{38F}\u{345}",
+        '\u{1FF7}' => "\u{3A9}\u{342}\u{345}",
+        _ => {
+            let mut upper = letter.to_uppercase();
+            if let Some(capital) = upper.next() {
+                emit(capital.encode_utf8(&mut buffer))?;
+            }
+            for lower in upper.flat_map(char::to_lowercase) {
+                emit(lower.encode_utf8(&mut buffer))?;
+            }
+            return ControlFlow::Continue(());
+        }
+    };
+    emit(titled)
 }
 
 pub fn trim(text: &str) -> &str {
