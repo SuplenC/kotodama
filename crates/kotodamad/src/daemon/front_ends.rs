@@ -363,14 +363,16 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// The menu `kotodama open` and `toggle` from `from` go to: of the Front
-    /// ends that never asked for a menu themselves, the one shown last, else
-    /// the one that connected last. One menu, not every one: a menu per
-    /// screen, or two shells that each place one, would all open at once and
-    /// fight over the keyboard, and the Daemon can't tell which screen has
-    /// the focus without knowing the compositor.
+    /// ends that have searched and never asked for a menu themselves, the one
+    /// shown last, else the one that connected last. One menu, not every one:
+    /// a menu per screen, or two shells that each place one, would all open
+    /// at once and fight over the keyboard, and the Daemon can't tell which
+    /// screen has the focus without knowing the compositor. A Front end that
+    /// never searched, as `kotodama check`, shows no Results and is no menu.
     pub(super) fn menu(&self, from: FrontEndId) -> Option<FrontEndId> {
-        let is_menu =
-            |id: &FrontEndId| *id != from && self.sessions.get(id).is_some_and(|session| !session.asked_for_menu);
+        let is_menu = |id: &FrontEndId| {
+            *id != from && (self.sessions.get(id)).is_some_and(|session| session.searched && !session.asked_for_menu)
+        };
         self.shown_last
             .filter(is_menu)
             .or_else(|| self.sessions.keys().copied().filter(is_menu).max())
@@ -423,8 +425,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return;
         }
         for (from, message, until) in std::mem::take(&mut self.awaiting_menu) {
-            let searched = |id: FrontEndId| self.sessions.get(&id).is_some_and(|s| s.searched);
-            if self.menu(from).is_some_and(searched) {
+            if self.menu(from).is_some() {
                 self.ask_menu(from, message, now);
             } else if until <= now {
                 if let Some(session) = self.sessions.get(&from) {

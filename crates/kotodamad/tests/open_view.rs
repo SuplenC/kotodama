@@ -85,7 +85,7 @@ fn git() -> (Harness, Ext, FrontEnd, FrontEnd) {
     let git = h.up(0);
     h.add(&git, vec![branches_item()]);
     h.advance(Duration::from_secs(10));
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
     git.drain();
     (h, git, menu, command)
@@ -177,7 +177,7 @@ fn an_action_that_closes_the_menu_closes_it_rather_than_opening_it() {
 #[test]
 fn a_starting_extension_is_waited_for_until_it_has_indexed_its_items() {
     let mut h = Harness::new(vec![plain("git")]);
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
 
     open_on(&mut h, &command, "git/branches");
@@ -197,7 +197,7 @@ fn an_item_an_extension_that_just_started_has_yet_to_send_is_waited_for() {
     let mut h = Harness::new(vec![plain("git")]);
     let git = h.up(0);
     h.add(&git, vec![project("kotodama")]);
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
     git.drain();
 
@@ -248,7 +248,7 @@ fn an_action_that_fails_after_the_menu_opened_without_it_still_says_why() {
 #[test]
 fn an_extension_that_never_starts_opens_the_search_in_time_and_says_so() {
     let mut h = Harness::new(vec![plain("git")]);
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
     open_on(&mut h, &command, "git/branches");
 
@@ -348,7 +348,7 @@ fn a_hidden_item_never_shows_in_the_search_but_opens_its_view() {
     let calc = h.up(0);
     h.add(&calc, vec![calculator_history(true)]);
     h.advance(Duration::from_secs(10));
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
     calc.drain();
 
@@ -385,7 +385,7 @@ fn a_removed_hidden_item_no_longer_opens_its_view() {
         },
     );
     h.advance(Duration::from_secs(10));
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
     calc.drain();
 

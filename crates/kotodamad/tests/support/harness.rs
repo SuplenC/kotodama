@@ -316,6 +316,14 @@ impl Harness {
         self.front_end_with_room(OUTBOX)
     }
 
+    /// A menu: a Front end that searched the Empty query as it connected,
+    /// as every menu does, which `kotodama open` and `toggle` may go to.
+    pub fn menu(&mut self) -> FrontEnd {
+        let menu = self.front_end();
+        self.query(&menu, "");
+        menu
+    }
+
     /// A Front end with room for only `room` messages it hasn't read.
     pub fn front_end_with_room(&mut self, room: usize) -> FrontEnd {
         self.greeted_front_end(room).0
