@@ -126,7 +126,9 @@ fn describe(label: &str) -> Option<&'static str> {
         "FromFrontEnd::viewport" => "Which Results are on screen: `rows` of them from `top`.",
         "FromFrontEnd::selection_moved" => "The user moved the selection off the top row.",
         "FromFrontEnd::run_action" => {
-            "Runs an Action of a Result, naming the `Results` version on screen when the user chose it."
+            "Runs an Action of a Result, naming the `Results` version on screen when the user chose it. \
+             `selected_text` is the row's own, which tells a row of the Selected text from a Result of the \
+             same Extension and id."
         }
         "FromFrontEnd::submit_form" => "The user submitted a form View.",
         "FromFrontEnd::view_popped" => "The user left a View, as with Esc.",
@@ -147,7 +149,8 @@ fn describe(label: &str) -> Option<&'static str> {
         "ToFrontEnd::results" => {
             "The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names \
              the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without \
-             it, Enter runs the Item's first own Action."
+             it, Enter runs the Item's first own Action. `selected_text` marks a row of the Selected text, a \
+             Reading or the Daemon's row for the text, which `run_action` names back with it."
         }
         "ToFrontEnd::status" => {
             "The Extensions that are down, the problems the user can fix, and which Extensions get the Selected \

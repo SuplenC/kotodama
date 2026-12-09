@@ -393,6 +393,7 @@ pub fn run(h: &mut Harness, ui: &FrontEnd, owner: &str, id: &str, by: &str, acti
             result: ResultRef {
                 extension: owner.into(),
                 id: id.into(),
+                selected_text: false,
             },
             shown: ui.shown.get(),
             action: ActionRef {

@@ -106,6 +106,7 @@ fn front_end(query: &str, app: bool, then: Then) -> Result<(), Box<dyn std::erro
         result: ResultRef {
             extension: top.extension.clone(),
             id: top.item.id.clone(),
+            selected_text: top.selected_text,
         },
         shown,
         action: ActionRef {

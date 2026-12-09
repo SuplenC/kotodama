@@ -68,6 +68,7 @@ pub fn results() -> ToFrontEnd {
                 alias: None,
                 unavailable: None,
                 primary: None,
+                selected_text: false,
             })
             .collect(),
         scope: Some(Scope {

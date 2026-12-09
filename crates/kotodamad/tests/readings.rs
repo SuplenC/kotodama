@@ -872,6 +872,7 @@ fn the_plain_row_is_reached_only_as_its_row() {
 
     for rows in named {
         assert_eq!(plain_row(&rows), None, "{:?}", row_titles(&rows));
+        assert!(!row_titles(&rows).contains(&"bonjour"), "{:?}", row_titles(&rows));
     }
     assert_eq!(d.h.outputs.0.borrow().last(), None);
 }

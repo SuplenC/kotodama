@@ -98,6 +98,8 @@ pub mod prost {
         pub unavailable: Option<String>,
         #[prost(message, optional, tag = "7")]
         pub primary: Option<ActionRef>,
+        #[prost(bool, tag = "8")]
+        pub selected_text: bool,
     }
 
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -263,6 +265,7 @@ pub mod prost {
                             extension: primary.extension.clone(),
                             id: primary.id.clone(),
                         }),
+                        selected_text: result.selected_text,
                     })
                     .collect(),
                 scope: scope.as_ref().map(|scope| Scope {
@@ -357,6 +360,7 @@ pub mod musli {
         pub alias: Option<String>,
         pub unavailable: Option<String>,
         pub primary: Option<ActionRef>,
+        pub selected_text: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Encode, Decode, Serialize, Deserialize)]
@@ -464,6 +468,7 @@ pub mod musli {
                         extension: primary.extension.clone(),
                         id: primary.id.clone(),
                     }),
+                    selected_text: result.selected_text,
                 })
                 .collect(),
             scope: scope.as_ref().map(|scope| Scope {
@@ -549,6 +554,7 @@ pub mod bilrost {
         pub alias: Option<String>,
         pub unavailable: Option<String>,
         pub primary: Option<ActionRef>,
+        pub selected_text: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, ::bilrost::Message)]
@@ -695,6 +701,7 @@ pub mod bilrost {
                             extension: primary.extension.clone(),
                             id: primary.id.clone(),
                         }),
+                        selected_text: result.selected_text,
                     })
                     .collect(),
                 scope: scope.as_ref().map(|scope| Scope {

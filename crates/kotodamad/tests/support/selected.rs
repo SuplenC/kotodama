@@ -223,21 +223,33 @@ impl Desk {
         self.h.query(&self.menu, query)
     }
 
-    /// Runs `action`, by the Extension `by`, on the row of `owner` and `id`.
+    /// Runs `action`, by the Extension `by`, on the Selected text's row of
+    /// `owner` and `id`: a Reading, or the plain row.
     pub fn run(&mut self, owner: &str, id: &str, by: &str, action: &str) {
-        crate::harness::run(&mut self.h, &self.menu, owner, id, by, action);
+        let result = ResultRef {
+            extension: owner.into(),
+            id: id.into(),
+            selected_text: true,
+        };
+        self.run_named(result, by, action);
     }
 
     /// Runs `action`, by the Extension `by`, on `row`, naming it as a Front
     /// end names the row it shows.
     pub fn run_row(&mut self, row: &ShownResult, by: &str, action: &str) {
+        let result = ResultRef {
+            extension: row.extension.clone(),
+            id: row.item.id.clone(),
+            selected_text: row.selected_text,
+        };
+        self.run_named(result, by, action);
+    }
+
+    fn run_named(&mut self, result: ResultRef, by: &str, action: &str) {
         self.h.front_end_sends(
             &self.menu,
             FromFrontEnd::RunAction {
-                result: ResultRef {
-                    extension: row.extension.clone(),
-                    id: row.item.id.clone(),
-                },
+                result,
                 shown: self.menu.shown.get(),
                 action: ActionRef {
                     extension: by.into(),
@@ -257,5 +269,5 @@ pub fn row_titles(rows: &[ShownResult]) -> Vec<&str> {
 /// The row of the Daemon's own for the Selected text.
 pub fn plain_row(rows: &[ShownResult]) -> Option<&ShownResult> {
     rows.iter()
-        .find(|row| row.extension == "kotodama" && row.item.id == PLAIN_ROW)
+        .find(|row| row.extension == "kotodama" && row.item.id == PLAIN_ROW && row.selected_text)
 }

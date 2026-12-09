@@ -1548,14 +1548,15 @@ The user moved the selection off the top row.
 
 ### `run_action`
 
-Runs an Action of a Result, naming the `Results` version on screen when the user chose it.
+Runs an Action of a Result, naming the `Results` version on screen when the user chose it. `selected_text` is the row's own, which tells a row of the Selected text from a Result of the same Extension and id.
 
 ```json
 {
   "run_action": {
     "result": {
       "extension": "apps",
-      "id": "firefox"
+      "id": "firefox",
+      "selected_text": false
     },
     "shown": 7,
     "action": {
@@ -1691,7 +1692,7 @@ Extensions never see these either.
 
 ### `results`
 
-The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action.
+The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action. `selected_text` marks a row of the Selected text, a Reading or the Daemon's row for the text, which `run_action` names back with it.
 
 ```json
 {
@@ -1783,7 +1784,8 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
         "primary": {
           "extension": "shell",
           "id": "open"
-        }
+        },
+        "selected_text": true
       }
     ],
     "scope": {

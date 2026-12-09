@@ -66,7 +66,6 @@ use crate::pick;
 use crate::pick::Pick;
 use crate::problem;
 use crate::selected_rows::COPY;
-use crate::selected_rows::PLAIN_ROW;
 use crate::targets::Targets;
 use crate::usage::Entry;
 use crate::usage::Used;
@@ -120,6 +119,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let result = ResultRef {
             extension: action.extension.clone(),
             id,
+            selected_text: false,
         };
         self.run_action(front_end, &result, &action, arguments, Missing::AskInForm, now)
     }
@@ -188,6 +188,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let result = ResultRef {
             extension: pick.action.extension.clone(),
             id: result.id.clone(),
+            selected_text: false,
         };
         self.run_action(
             front_end,
@@ -254,27 +255,25 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         missing: Missing,
         now: Instant,
     ) -> Result<(), String> {
-        if result.extension == OWN && result.id == PLAIN_ROW {
+        if result.selected_text && result.extension == OWN {
             return self.run_on_plain_row(front_end, result, action, arguments, missing);
         }
         let gone = || "that Result is gone".to_owned();
         let owner = self.extension_named(&result.extension).ok_or_else(gone)?;
         let session = self.sessions.get(&front_end).ok_or_else(gone)?;
-        let mut reading = None;
-        let reads = self.selected_rows_in(session);
-        let searched = match self.index.find(owner, &result.id) {
-            Some(slot) => self.index.item(slot).map(ItemRef::Resident),
-            None => (session.live[owner.0].results.iter().rev())
-                .find(|live| live.item.id == result.id)
-                .map(|live| ItemRef::Borrowed(&live.item))
-                .or_else(|| {
-                    if !reads {
-                        return None;
-                    }
-                    let n = self.readings.find(owner, &result.id)?;
-                    reading = Some(n);
-                    Some(ItemRef::Borrowed(self.readings.get(n)?.1))
-                }),
+        let reading = match self.shown_source(session, result) {
+            Some(Source::Reading(n)) => Some(n),
+            _ if result.selected_text => return Err(gone()),
+            _ => None,
+        };
+        let searched = match reading {
+            Some(n) => self.readings.get(n).map(|(_, item)| ItemRef::Borrowed(item)),
+            None => match self.index.find(owner, &result.id) {
+                Some(slot) => self.index.item(slot).map(ItemRef::Resident),
+                None => (session.live[owner.0].results.iter().rev())
+                    .find(|live| live.item.id == result.id)
+                    .map(|live| ItemRef::Borrowed(&live.item)),
+            },
         };
         // Or an Item of one of the owner's list Views.
         let in_view = || self.views.item(owner, &result.id).map(ItemRef::Borrowed);
@@ -384,7 +383,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         missing: Missing,
     ) -> Result<(), String> {
         let gone = || "that Result is gone".to_owned();
-        if !(self.sessions.get(&front_end)).is_some_and(|session| self.selected_rows_in(session)) {
+        let shown = self
+            .sessions
+            .get(&front_end)
+            .and_then(|session| self.shown_source(session, result));
+        if shown != Some(Source::SelectedText) {
             return Err(gone());
         }
         let plain = self.plain.as_ref().ok_or_else(gone)?;
@@ -625,8 +628,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     ) -> Result<(&Session, ItemRef<'_>), String> {
         let gone = || "that Result is gone".to_owned();
         let session = self.sessions.get(&front_end).ok_or_else(gone)?;
-        let source = self
-            .source_of(session, &result.extension, &result.id)
+        // The History keeps nothing by the Selected text's rows.
+        let source = (!result.selected_text)
+            .then(|| self.source_of(session, &result.extension, &result.id))
+            .flatten()
             .ok_or_else(gone)?;
         let (_, item) = self.item(session, source).ok_or_else(gone)?;
         Ok((session, item))

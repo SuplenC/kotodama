@@ -128,6 +128,7 @@ impl Menu {
                 result: ResultRef {
                     extension: "emoji".into(),
                     id: id.into(),
+                    selected_text: false,
                 },
                 shown: self.shown,
                 action: ActionRef {

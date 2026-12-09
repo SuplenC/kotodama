@@ -508,6 +508,7 @@ fn results_messages() -> Vec<ToFrontEnd> {
                     extension: "kubaos".into(),
                     id: "pin-version".into(),
                 }),
+                selected_text: false,
             }],
             scope: None,
         },
@@ -691,6 +692,7 @@ fn from_front_end_messages() -> Vec<FromFrontEnd> {
             result: ResultRef {
                 extension: "projects".into(),
                 id: "kotodama".into(),
+                selected_text: false,
             },
             shown: 12,
             action: ActionRef {
@@ -788,6 +790,7 @@ fn unavailable_row() -> ShownResult {
         alias: Some("ff".into()),
         unavailable: Some("apps isn't running".into()),
         primary: None,
+        selected_text: false,
     }
 }
 
@@ -1262,6 +1265,7 @@ fn a_row_made_from_a_reading_prints_nothing_of_its_item_but_its_kind() {
         alias: None,
         unavailable: None,
         primary: None,
+        selected_text: false,
     };
     let message = ToFrontEnd::Results {
         version: 3,
@@ -1296,6 +1300,7 @@ fn a_row_made_from_a_link_reading_prints_its_kinds_name_alone() {
         alias: None,
         unavailable: None,
         primary: None,
+        selected_text: false,
     };
 
     let printed = [format!("{row:?}"), format!("{row:#?}")];
@@ -1325,6 +1330,7 @@ fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
         alias: None,
         unavailable: None,
         primary: None,
+        selected_text: false,
     };
 
     let printed = [format!("{item:?}"), format!("{item:#?}")];

@@ -209,6 +209,7 @@ impl Client {
             result: ResultRef {
                 extension: extension.into(),
                 id: id.into(),
+                selected_text: false,
             },
             shown: self.shown,
             action: ActionRef {

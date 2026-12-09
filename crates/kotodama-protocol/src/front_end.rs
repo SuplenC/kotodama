@@ -315,6 +315,12 @@ pub struct ShownResult {
     /// `contributed`. `None` when Enter runs the first of the Item's own
     /// Actions.
     pub primary: Option<ActionRef>,
+    /// Whether the row is one of the Selected text's: a Reading, or the
+    /// Daemon's own row for the text. The Front end names it back with
+    /// [`ResultRef::selected_text`], which tells it from a Result its
+    /// Extension has under the same id.
+    #[serde(default)]
+    pub selected_text: bool,
 }
 
 impl fmt::Debug for ShownResult {
@@ -328,6 +334,7 @@ impl fmt::Debug for ShownResult {
             .field("alias", &self.alias)
             .field("unavailable", &self.unavailable)
             .field("primary", &self.primary)
+            .field("selected_text", &self.selected_text)
             .finish()
     }
 }
@@ -342,6 +349,8 @@ struct ShownResultOwned {
     alias: Option<String>,
     unavailable: Option<String>,
     primary: Option<ActionRef>,
+    #[serde(default)]
+    selected_text: bool,
 }
 
 impl TryFrom<ShownResultOwned> for ShownResult {
@@ -360,6 +369,7 @@ impl TryFrom<ShownResultOwned> for ShownResult {
             alias: wire.alias,
             unavailable: wire.unavailable,
             primary: wire.primary,
+            selected_text: wire.selected_text,
         })
     }
 }
@@ -396,6 +406,7 @@ impl Problem {
         ResultRef {
             extension: "kotodama".into(),
             id: "problems".into(),
+            selected_text: false,
         }
     }
 
@@ -479,6 +490,11 @@ pub struct OfferedAction {
 pub struct ResultRef {
     pub extension: String,
     pub id: String,
+    /// Whether it names one of the Selected text's rows, as the row's
+    /// [`ShownResult::selected_text`] says: the Daemon looks for it among
+    /// them alone, and never among them otherwise.
+    #[serde(default)]
+    pub selected_text: bool,
 }
 
 /// Names an Action: the Extension that runs it and the Action's id.

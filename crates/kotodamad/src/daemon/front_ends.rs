@@ -57,7 +57,6 @@ use crate::open_view::Opening;
 use crate::pick::PICK;
 use crate::problem;
 use crate::rank;
-use crate::selected_rows::PLAIN_ROW;
 use crate::usage::Entry;
 use crate::usage::Used;
 use crate::validation;
@@ -251,7 +250,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     self.forget_result(id, &result, now)
                 } else if daemons && action.id == CLEAR_EXTENSION_HISTORY {
                     self.clear_extension_history(id, &result, now)
-                } else if result.extension == OWN && result.id != PLAIN_ROW {
+                } else if result.extension == OWN && !result.selected_text {
                     self.run_own(id, &result, &action, &arguments, now)
                 } else {
                     self.run_action(id, &result, &action, arguments, Missing::AskInForm, now)
@@ -459,7 +458,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let Some(session) = self.sessions.get(&front_end) else {
             return false;
         };
-        let Some(source) = self.shown_source(session, &result.extension, &result.id) else {
+        let Some(source) = self.shown_source(session, result) else {
             return false;
         };
         session

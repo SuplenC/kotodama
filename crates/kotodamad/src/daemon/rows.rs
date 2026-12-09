@@ -20,6 +20,7 @@ use kotodama_protocol::CatalogEntry;
 use kotodama_protocol::Item;
 use kotodama_protocol::KindName;
 use kotodama_protocol::OfferedAction;
+use kotodama_protocol::ResultRef;
 use kotodama_protocol::ShownResult;
 
 use super::Daemon;
@@ -65,9 +66,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Where the Result named by an Extension's name and an Item id comes from
-    /// in this session, if it is there. Never a Reading: the Fixed menu, an
-    /// Alias or the History naming an id reaches an Item, and a Reading is
-    /// reached only as its own row ([`shown_source`](Self::shown_source)).
+    /// in this session, if it is there. Never one of the Selected text's
+    /// rows: the Fixed menu, an Alias or the History naming an id reaches an
+    /// Item, and a Reading or the plain row is reached only as its own row
+    /// ([`shown_source`](Self::shown_source)).
     pub(super) fn source_of(&self, session: &Session, extension: &str, id: &str) -> Option<Source> {
         if extension == OWN {
             return self.own_source(id);
@@ -80,17 +82,23 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         live.map(|n| Source::Live(ext, n as u32))
     }
 
-    /// Where the row a Front end names comes from in this session: what
-    /// [`source_of`](Self::source_of) finds, or else a Reading of the open,
-    /// in the menu it was read for.
-    pub(super) fn shown_source(&self, session: &Session, extension: &str, id: &str) -> Option<Source> {
-        self.source_of(session, extension, id).or_else(|| {
-            if !self.selected_rows_in(session) {
-                return None;
-            }
-            let ext = self.extension_named(extension)?;
-            self.readings.find(ext, id).map(Source::Reading)
-        })
+    /// Where the row a Front end names comes from in this session. A row of
+    /// the Selected text says it is one, and is looked for among them alone,
+    /// in the menu the text was read for: a Reading's row runs the Reading
+    /// for as long as it shows, whatever its Extension gets under the same
+    /// id since. Any other row is what [`source_of`](Self::source_of) finds.
+    pub(super) fn shown_source(&self, session: &Session, result: &ResultRef) -> Option<Source> {
+        if !result.selected_text {
+            return self.source_of(session, &result.extension, &result.id);
+        }
+        if !self.selected_rows_in(session) {
+            return None;
+        }
+        if result.extension == OWN {
+            return (result.id == PLAIN_ROW && self.plain.is_some()).then_some(Source::SelectedText);
+        }
+        let ext = self.extension_named(&result.extension)?;
+        self.readings.find(ext, &result.id).map(Source::Reading)
     }
 
     /// Where the Result named by an Extension's name and an Item id comes
@@ -103,11 +111,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         self.index.find(ext, id).map(Source::Indexed)
     }
 
-    /// The Daemon's own Result with the id `id`, if there is one.
+    /// The Daemon's own Result with the id `id`, if there is one; never the
+    /// plain row, which is reached only as its row.
     pub(super) fn own_source(&self, id: &str) -> Option<Source> {
-        if id == PLAIN_ROW {
-            return self.plain.is_some().then_some(Source::SelectedText);
-        }
         self.own
             .iter()
             .position(|own| own.item.id == id)
@@ -298,6 +304,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             alias,
             unavailable: None,
             primary: chosen,
+            selected_text: reading,
         })
     }
 
@@ -349,6 +356,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             highlights: Vec::new(),
             alias: None,
             unavailable: None,
+            selected_text: true,
         })
     }
 
@@ -382,6 +390,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             alias: Some(keyword.clone()),
             unavailable: Some(why),
             primary: None,
+            selected_text: false,
         })
     }
 

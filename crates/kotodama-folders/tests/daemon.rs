@@ -163,6 +163,7 @@ impl Client {
             result: ResultRef {
                 extension: "folders".into(),
                 id: id.into(),
+                selected_text: false,
             },
             shown: self.shown,
             action: ActionRef {

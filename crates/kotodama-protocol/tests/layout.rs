@@ -749,6 +749,7 @@ fn from_front_end() -> Vec<FromFrontEnd> {
             result: ResultRef {
                 extension: "apps".into(),
                 id: "firefox".into(),
+                selected_text: false,
             },
             shown: 7,
             action: ActionRef {
@@ -807,6 +808,7 @@ fn to_front_end() -> Vec<ToFrontEnd> {
                     extension: "shell".into(),
                     id: "open".into(),
                 }),
+                selected_text: true,
             }],
             scope: Some(Scope {
                 word: "emoji".into(),

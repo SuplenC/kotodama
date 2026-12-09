@@ -397,6 +397,7 @@ message Reading {
 message ResultRef {
   string extension = 1;
   string id = 2;
+  bool selected_text = 3;
 }
 
 message Scope {
@@ -424,6 +425,7 @@ message ShownResult {
   optional string alias = 5;
   optional string unavailable = 6;
   ActionRef primary = 7;
+  bool selected_text = 8;
 }
 
 message ToExtension {
