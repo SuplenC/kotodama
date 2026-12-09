@@ -33,13 +33,16 @@ use crate::most_used::Counts;
 use crate::most_used::Other;
 use crate::most_used::Picked;
 use crate::most_used::Usage;
+use crate::selected_rows::ON_EMPTY_QUERY;
 
 impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
-    /// What the Empty query shows: the Results most used at this time of day,
-    /// then the Fixed menu, or without one the apps' entry Items, each thing
-    /// once.
+    /// What the Empty query shows: the Selected text's rows, then the
+    /// Results most used at this time of day, then the Fixed menu, or without
+    /// one the apps' entry Items, each thing once.
     pub(super) fn empty_query(&mut self, session: &Session, when: When) -> Vec<Source> {
-        let mut shown = self.most_used(when);
+        let mut shown = self.selected_text_first();
+        shown.extend(self.most_used(when));
+        shown.truncate(MAX_RESULTS);
         let identity = |source: Source| self.identity(session, source);
         let menu: Vec<Source> = match &self.empty_query.menu {
             Some(menu) => menu
@@ -62,6 +65,17 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
         }
         shown
+    }
+
+    /// The rows the Selected text puts ahead of the Empty query: the first
+    /// Readings in the order they are offered, then the plain row. They go
+    /// ahead of the ranking that stands, which never holds them.
+    fn selected_text_first(&self) -> Vec<Source> {
+        if self.plain.is_none() {
+            return Vec::new();
+        }
+        let readings = self.readings.offered().take(ON_EMPTY_QUERY).map(Source::Reading);
+        readings.chain([Source::SelectedText]).collect()
     }
 
     /// What the `n`th app shows with nothing typed in it, under its intro

@@ -341,6 +341,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
         }
         self.targets.set_offered(targeted);
+        self.offer_on_plain_row();
         self.verbs_from = None;
         self.catalog_dirty = true;
         self.mark_late();

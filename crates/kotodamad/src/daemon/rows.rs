@@ -40,6 +40,7 @@ use crate::index::ItemRef;
 use crate::keywords::Alias;
 use crate::rank;
 use crate::rank::Text;
+use crate::selected_rows::PLAIN_ROW;
 use crate::verbs::Verb;
 
 impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
@@ -73,11 +74,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         if let Some(slot) = self.index.find(ext, id) {
             return Some(Source::Indexed(slot));
         }
-        session.live[ext.0]
-            .results
-            .iter()
-            .position(|live| live.item.id == id)
-            .map(|n| Source::Live(ext, n as u32))
+        let live = session.live[ext.0].results.iter().position(|live| live.item.id == id);
+        match live {
+            Some(n) => Some(Source::Live(ext, n as u32)),
+            None => self.readings.find(ext, id).map(Source::Reading),
+        }
     }
 
     /// Where the Result named by an Extension's name and an Item id comes
@@ -92,6 +93,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
 
     /// The Daemon's own Result with the id `id`, if there is one.
     pub(super) fn own_source(&self, id: &str) -> Option<Source> {
+        if id == PLAIN_ROW {
+            return self.plain.is_some().then_some(Source::SelectedText);
+        }
         self.own
             .iter()
             .position(|own| own.item.id == id)
@@ -103,7 +107,13 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// or else the one [`source_of`](Self::source_of) finds.
     pub(super) fn sources_of(&self, session: &Session, extension: &str, id: &str) -> Vec<Source> {
         if extension != IDENTITIES {
-            return self.source_of(session, extension, id).into_iter().collect();
+            // The History keeps nothing under a Reading's own id, so it
+            // names an Item of that id the Reading may share.
+            let source = self.source_of(session, extension, id);
+            return source
+                .filter(|source| !matches!(source, Source::Reading(_)))
+                .into_iter()
+                .collect();
         }
         let indexed = self.index.identified(id).map(Source::Indexed);
         let live = session.live.iter().enumerate().flat_map(|(ext, live)| {
@@ -128,12 +138,19 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 ItemRef::Borrowed(&session.live[ext.0].results.get(n as usize)?.item),
             )),
             Source::Own(n) => Some((OWN, ItemRef::Borrowed(&self.own.get(n as usize)?.item))),
+            Source::Reading(n) => {
+                let (ext, item) = self.readings.get(n)?;
+                Some((self.extensions[ext.0].name(), ItemRef::Borrowed(item)))
+            }
+            Source::SelectedText => Some((OWN, ItemRef::Borrowed(self.plain.as_ref()?.item()))),
             Source::Unavailable => None,
         }
     }
 
     /// A Result's id and Identity, and the name of the Extension that owns
-    /// it, without reading an Indexed item off its Shelf.
+    /// it, without reading an Indexed item off its Shelf. The Selected
+    /// text's rows have none: the History keeps nothing by them, and they
+    /// share no Identity.
     pub(super) fn names<'a>(
         &'a self,
         session: &'a Session,
@@ -149,7 +166,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
             Source::Live(ext, n) => &session.live[ext.0].results.get(n as usize)?.item,
             Source::Own(n) => &self.own.get(n as usize)?.item,
-            Source::Unavailable => return None,
+            Source::Reading(_) | Source::SelectedText | Source::Unavailable => return None,
         };
         let extension = match source {
             Source::Live(ext, _) => self.extensions[ext.0].name(),
@@ -179,6 +196,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// One Result as the Front end gets it. `primary`, one of the Item's own
     /// Actions, is moved to the front.
     pub(super) fn row(&mut self, session: &Session, source: Source, primary: Option<&str>) -> Option<ShownResult> {
+        if source == Source::SelectedText {
+            return self.plain_row(session);
+        }
         let (live_title, mut live_starts);
         let (owner, item, title): (Option<ExtensionId>, ItemRef, Text) = match source {
             Source::Indexed(slot) => (
@@ -201,6 +221,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 let own = self.own.get(n as usize)?;
                 (None, ItemRef::Borrowed(&own.item), own.haystack.texts().title)
             }
+            Source::Reading(n) => {
+                let (ext, item) = self.readings.get(n)?;
+                (
+                    Some(ext),
+                    ItemRef::Borrowed(item),
+                    self.readings.haystack(n)?.texts().title,
+                )
+            }
+            Source::SelectedText => return None,
             Source::Unavailable => return self.unavailable_row(session),
         };
         self.highlights.clear();
@@ -224,30 +253,16 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         let mut item = item.clone();
         if let Source::Own(n) = source {
-            match self.own.get(n as usize).map(|own| own.does) {
-                Some(OwnAction::Quicklink(quicklink)) => {
-                    let quicklink = &self.keywords.quicklinks[quicklink];
-                    if quicklink.takes_query()
-                        && let Some(query) = after_keyword(&session.query, &quicklink.keyword, typos_for(&item))
-                        && !query.is_empty()
-                    {
-                        item.title = format!("{} for “{query}”", item.title);
-                    }
-                }
-                Some(OwnAction::App(app)) => {
-                    if let Some(query) = self.after_word(session, app)
-                        && !query.is_empty()
-                    {
-                        item.title = format!("Search {} for “{query}”", item.title);
-                    }
-                }
-                _ => {}
-            }
+            self.name_own_query(session, n, &mut item);
         }
         if let Some(at) = primary.and_then(|id| item.actions.iter().position(|a| a.id == id)) {
             item.actions[..=at].rotate_right(1);
         }
+        let reading = matches!(source, Source::Reading(_));
         let (extension, mut contributed) = match owner {
+            // The Extension decides a Reading's Actions: no Contributed
+            // action reaches one, so none gets what was read from the text.
+            Some(owner) if reading => (self.extensions[owner.0].name().to_owned(), Vec::new()),
             Some(owner) => (
                 self.extensions[owner.0].name().to_owned(),
                 self.contributed_for(owner, item.kind.name(), item.identity.as_deref(), &item.actions),
@@ -255,7 +270,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             None => (OWN.to_owned(), Vec::new()),
         };
         self.mark_item_forms(session, &mut item, &mut contributed);
-        self.offer_forgetting(&extension, &mut item, &mut contributed);
+        if !reading {
+            self.offer_forgetting(&extension, &mut item, &mut contributed);
+        }
         let chosen = session
             .verb
             .as_ref()
@@ -275,6 +292,57 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             alias,
             unavailable: None,
             primary: chosen,
+        })
+    }
+
+    /// Names in the title of the Daemon's own Result `n` what the query
+    /// searches with it: a Quicklink's or an app's.
+    fn name_own_query(&self, session: &Session, n: u32, item: &mut Item) {
+        match self.own.get(n as usize).map(|own| own.does) {
+            Some(OwnAction::Quicklink(quicklink)) => {
+                let quicklink = &self.keywords.quicklinks[quicklink];
+                if quicklink.takes_query()
+                    && let Some(query) = after_keyword(&session.query, &quicklink.keyword, typos_for(item))
+                    && !query.is_empty()
+                {
+                    item.title = format!("{} for “{query}”", item.title);
+                }
+            }
+            Some(OwnAction::App(app)) => {
+                if let Some(query) = self.after_word(session, app)
+                    && !query.is_empty()
+                {
+                    item.title = format!("Search {} for “{query}”", item.title);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The plain row for the Selected text: Enter runs the Action the query
+    /// named by its keyword, or with nothing typed the one
+    /// `[selected_text] primary_action` names, when either is on offer, and
+    /// otherwise Copy. Its title isn't matched, so nothing in it is
+    /// highlighted.
+    fn plain_row(&self, session: &Session) -> Option<ShownResult> {
+        let item = self.plain.as_ref()?.item().clone();
+        let contributed = self.plain_row_contributed();
+        let offered = |chosen: &ActionRef| {
+            (contributed.iter()).any(|offered| offered.extension == chosen.extension && offered.action.id == chosen.id)
+        };
+        let chosen = if session.searched().trim().is_empty() {
+            Some(&self.selected_settings.primary_action)
+        } else {
+            session.plain_action.as_ref()
+        };
+        Some(ShownResult {
+            extension: OWN.to_owned(),
+            item,
+            primary: chosen.filter(|chosen| offered(chosen)).cloned(),
+            contributed,
+            highlights: Vec::new(),
+            alias: None,
+            unavailable: None,
         })
     }
 

@@ -9,36 +9,54 @@
 //! `open --view`'s View, in `held` until it comes or `selected_text::WAIT`
 //! is up.
 //!
-//! The search side reads the text through [`Daemon::selected_text`], and
-//! marks it used with `self.selected.used()` once an Action runs on it.
+//! Once the text is read, it goes to each running Extension that signed up
+//! for it, isn't refused and has a pattern that matches it, and the menus
+//! wait on, until every one is done or the same budget, counted from the
+//! request, is up. Then the menus showing the Empty query get it, Readings
+//! and the plain row first, before they are asked to open; a Reading that
+//! comes later is a Late Result, with the open as its keystroke.
 //!
 //! # Owns
 //!
 //! - Reading `[selected_text]`, the desktop's watching, and `Status`'s readers and refusals.
-//! - Which opens read the Selected text, and starting the read.
+//! - Which opens read the Selected text, starting the read, and asking for Readings.
+//! - Taking in Readings, and the plain row's Actions.
 //! - The menus' visibility, from `Shown` to `Hidden` or `Closed`.
 //!
 //! # Not here
 //!
 //! - When a change is fresh, the read's state and the text: `crate::selected_text`.
+//! - The Readings' order and the plain row's Item: `crate::selected_rows`.
 //! - Holding and passing on what the menus are asked: `front_ends.rs` (`ask_menus`,
 //!   `release_held`).
+//! - Ranking the rows and running their Actions: `search.rs`, `empty.rs`, `rows.rs`, `picks.rs`.
 
 use std::sync::Arc;
 use std::time::Instant;
 
+use kotodama_protocol::Action;
 use kotodama_protocol::FromFrontEnd;
 use kotodama_protocol::Manifest;
+use kotodama_protocol::OfferedAction;
+use kotodama_protocol::Reading;
 use kotodama_protocol::SelectedTextReaders;
+use kotodama_protocol::ToExtension;
 
 use super::Daemon;
 use super::Desktop;
+use super::ExtensionId;
 use super::FrontEndId;
 use super::Launcher;
+use super::OWN;
+use super::Source;
 use super::State;
+use super::Update;
 use crate::history::Store;
+use crate::index::Reach;
 use crate::problem;
 use crate::problem::Report;
+use crate::selected_rows::Plain;
+use crate::selected_rows::Taken;
 use crate::selected_text::Settings;
 
 impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
@@ -58,9 +76,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             } else {
                 self.desktop.watch_selection(None);
                 self.selected.off();
+                self.forget_selected_rows();
             }
         }
         self.selected_settings = settings;
+        self.offer_on_plain_row();
     }
 
     /// Works out who gets the Selected text and who is refused it, for
@@ -123,7 +143,177 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return;
         };
         let (id, deadline) = self.selected.read(change, now);
+        self.forget_selected_rows();
+        self.readings.start(id, deadline);
         self.desktop.read_selection(id, deadline);
+    }
+
+    /// The desktop answered the read the open waits on: with text, it goes
+    /// to every Extension that reads it, and the open waits for their
+    /// Readings; without, the open goes on.
+    pub(super) fn selected_text_arrived(&mut self, now: Instant) {
+        let Some(text) = self.selected.text() else {
+            self.selected_text_settled(now);
+            return;
+        };
+        let id = self.readings.id();
+        let mut asked = Vec::new();
+        for (n, ext) in self.extensions.iter().enumerate() {
+            let said_unusable = ext.status.as_ref().is_some_and(|status| !status.usable);
+            if ext.sender().is_none()
+                || said_unusable
+                || self.refused(ext.name())
+                || !ext.found.patterns.iter().any(|pattern| pattern.is_match(text))
+            {
+                continue;
+            }
+            if ext.send(ToExtension::SelectedText {
+                id,
+                text: text.to_owned(),
+            }) {
+                asked.push(ExtensionId(n));
+            }
+        }
+        self.plain = Some(Plain::new(text, self.offered_on_plain_row()));
+        self.readings.ask(asked);
+        if self.readings.all_done() {
+            self.selected_text_settled(now);
+        }
+    }
+
+    /// The open stops waiting for the Selected text and its Readings: the
+    /// menus showing the Empty query get it, Readings first, before they are
+    /// asked to open, and Readings that come later rank as Late Results of
+    /// the open.
+    pub(super) fn selected_text_settled(&mut self, now: Instant) {
+        self.readings.settle();
+        self.order_readings(now);
+        let ids: Vec<FrontEndId> = (self.sessions.iter())
+            .filter(|(_, session)| session.searched && session.query.is_empty())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in ids {
+            if let Some(session) = self.sessions.get_mut(&id) {
+                session.update = Update::Fresh;
+                session.typed = now;
+                session.selection_moved = false;
+            }
+            self.refresh(id, now);
+        }
+    }
+
+    /// Whether the menus showing the Empty query wait for the Selected text
+    /// before they get it.
+    pub(super) fn awaits_selected_text(&self) -> bool {
+        self.selected.reading() || self.readings.waits()
+    }
+
+    /// Takes the Readings the Extension `id` answered the open
+    /// `selected_text` with. One for an earlier open, or from an Extension
+    /// not asked, is dropped; one the Daemon refuses is rejected.
+    pub(super) fn take_readings(
+        &mut self,
+        id: ExtensionId,
+        selected_text: u64,
+        readings: Vec<Reading>,
+        done: bool,
+        now: Instant,
+    ) {
+        let name = self.extensions[id.0].name().to_owned();
+        let Taken::Kept { added, rejected } = self.readings.take(id, &name, selected_text, readings, done) else {
+            log::debug!("{name}: dropping Readings for an opening that is over");
+            return;
+        };
+        // The reason names the Reading by its id, which the Extension may
+        // have made from the text, so it goes to the Extension alone.
+        for reason in rejected {
+            log::warn!("{name}: rejected a Reading, and told it why");
+            self.extensions[id.0].send(ToExtension::Rejected { reason });
+        }
+        if self.readings.waits() {
+            if self.readings.all_done() {
+                self.selected_text_settled(now);
+            }
+            return;
+        }
+        if added {
+            self.order_readings(now);
+            for session in self.sessions.values_mut() {
+                if session.searched && session.reach == Reach::Root {
+                    session.update = session.update.max(Update::Late);
+                }
+            }
+        }
+    }
+
+    /// Puts the Readings in the order they are offered, habit first.
+    fn order_readings(&mut self, now: Instant) {
+        if self.readings.is_empty() {
+            return;
+        }
+        let when = self.when(now);
+        let history = &self.history;
+        self.readings.order(|id| history.frecency(OWN, id, when));
+    }
+
+    /// Drops the Readings and the plain row: the text of the open is gone.
+    /// A menu still listing one ranks again.
+    pub(super) fn forget_selected_rows(&mut self) {
+        if self.readings.is_empty() && self.plain.is_none() {
+            self.readings.clear();
+            return;
+        }
+        self.readings.clear();
+        self.plain = None;
+        for session in self.sessions.values_mut() {
+            let listed = |&(source, _): &(Source, bool)| matches!(source, Source::Reading(_) | Source::SelectedText);
+            if session.searched && session.shown.iter().any(listed) {
+                session.update = session.update.max(Update::Late);
+            }
+        }
+    }
+
+    /// Whether the user refused the Extension called `name` the Selected text.
+    pub(super) fn refused(&self, name: &str) -> bool {
+        self.selected_settings.refused.iter().any(|refused| refused == name)
+    }
+
+    /// The running Extensions' Contributed actions on `text`, but for those
+    /// the user refused the Selected text, by Extension name.
+    fn offered_on_plain_row(&self) -> Vec<(String, Action)> {
+        (self.contributed.get("text").into_iter().flatten())
+            .map(|(ext, action)| (self.extensions[ext.0].name(), action))
+            .filter(|(name, _)| !self.refused(name))
+            .map(|(name, action)| (name.to_owned(), action.clone()))
+            .collect()
+    }
+
+    /// Offers on the plain row, if there is one, the Contributed actions on
+    /// `text` of the Extensions running, for when they change.
+    pub(super) fn offer_on_plain_row(&mut self) {
+        if self.plain.is_some() {
+            let offered = self.offered_on_plain_row();
+            if let Some(plain) = &mut self.plain {
+                plain.offer(offered);
+            }
+        }
+    }
+
+    /// The plain row's Contributed actions, as its row lists them. A shortcut
+    /// an earlier Extension's Action took is dropped.
+    pub(super) fn plain_row_contributed(&self) -> Vec<OfferedAction> {
+        let mut taken: Vec<String> = Vec::new();
+        let mut contributed = Vec::new();
+        for (extension, mut action) in self.offered_on_plain_row() {
+            if let Some(shortcut) = action.shortcut.take()
+                && !taken.contains(&shortcut)
+            {
+                taken.push(shortcut.clone());
+                action.shortcut = Some(shortcut);
+            }
+            contributed.push(OfferedAction { extension, action });
+        }
+        contributed
     }
 
     /// The menu `id` became visible at `now`.
@@ -140,6 +330,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     pub(super) fn menu_hidden(&mut self, id: FrontEndId) {
         if let Some(shown) = self.sessions.get_mut(&id).and_then(|session| session.shown_at.take()) {
             self.selected.hidden(shown);
+            if self.selected.text().is_none() {
+                self.forget_selected_rows();
+            }
         }
     }
 }

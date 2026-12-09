@@ -113,6 +113,8 @@ use crate::rank;
 use crate::rank::Haystack;
 use crate::rank::Tier;
 use crate::rank::Tiers;
+use crate::selected_rows::Plain;
+use crate::selected_rows::Readings;
 use crate::selected_text::Changes;
 use crate::selected_text::SelectedText;
 use crate::selected_text::Text;
@@ -595,6 +597,10 @@ pub(crate) enum Source {
     Live(ExtensionId, u32),
     /// The Daemon's own `n`th Item.
     Own(u32),
+    /// The `n`th Reading of the Selected text, in arrival order.
+    Reading(u32),
+    /// The Daemon's own row for the Selected text.
+    SelectedText,
     /// The Alias the query names, when its Item is gone or its Extension is
     /// down: a row that says so and can't run.
     Unavailable,
@@ -876,6 +882,9 @@ struct Session {
     /// The verb's subject as nucleo matches it, which highlights the titles
     /// of `by_verb`.
     subject: Option<Pattern>,
+    /// The Action of the plain row for the Selected text whose keyword the
+    /// query matched best, which Enter runs on it.
+    plain_action: Option<ActionRef>,
     /// Whether it has sent a query. A Front end that only passes on commands
     /// never does, and gets no Results.
     searched: bool,
@@ -1441,6 +1450,10 @@ pub struct Daemon<L, D, S> {
     /// Who gets the Selected text and who is refused it, as `Status` says;
     /// `None` with the switch off.
     readers: Option<SelectedTextReaders>,
+    /// The Readings of the Selected text of this open.
+    readings: Readings,
+    /// The plain row for the Selected text of this open, while it is held.
+    plain: Option<Plain>,
 }
 
 /// The Extensions and the Front ends by count: the rest is the Index, the
@@ -1544,6 +1557,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             },
             selected: SelectedText::new(Arc::new(Changes::new(now))),
             readers: None,
+            readings: Readings::default(),
+            plain: None,
         };
         daemon.set_config(config, now);
         daemon
@@ -1698,7 +1713,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 }
             }
             Event::SelectedText { id, text } => {
-                self.selected.arrived(id, text);
+                if self.selected.arrived(id, text) {
+                    self.selected_text_arrived(now);
+                }
             }
             Event::Kept(Kept { hot, ahead, reads }) => {
                 self.index.keep(reads);
@@ -1743,7 +1760,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         self.expire_undos(now);
         self.open_overdue(now);
-        self.selected.expire(now);
+        // Both, so a read that ran out drops the Readings' wait with it.
+        if self.selected.expire(now) | self.readings.expire(now) {
+            self.selected_text_settled(now);
+        }
         self.release_held();
         self.settle_awaiting_menu(now);
         self.flush(now);
@@ -1768,7 +1788,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             .filter(|opening| opening.awaited())
             .map(|opening| opening.deadline);
         let menu = self.awaiting_menu.iter().map(|&(_, _, until)| until);
-        let selected_text = self.selected.deadline();
+        let selected_text = self.selected.deadline().into_iter().chain(self.readings.deadline());
         restarts
             .chain(live)
             .chain(output)

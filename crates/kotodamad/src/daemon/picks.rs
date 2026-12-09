@@ -21,10 +21,12 @@ use std::time::Instant;
 use kotodama_protocol::Action;
 use kotodama_protocol::ActionRef;
 use kotodama_protocol::Argument;
+use kotodama_protocol::Clipboard;
 use kotodama_protocol::FORGET_SHORTCUT;
 use kotodama_protocol::FieldError;
 use kotodama_protocol::FormField;
 use kotodama_protocol::Item;
+use kotodama_protocol::ItemKind;
 use kotodama_protocol::KindName;
 use kotodama_protocol::OfferedAction;
 use kotodama_protocol::ResultRef;
@@ -63,6 +65,8 @@ use crate::index::Slot;
 use crate::pick;
 use crate::pick::Pick;
 use crate::problem;
+use crate::selected_rows::COPY;
+use crate::selected_rows::PLAIN_ROW;
 use crate::targets::Targets;
 use crate::usage::Entry;
 use crate::usage::Used;
@@ -239,6 +243,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
+    /// Runs `action` on `result`: sends it to the Extension that owns the
+    /// Action, once its Arguments are all there.
     pub(super) fn run_action(
         &mut self,
         front_end: FrontEndId,
@@ -248,17 +254,23 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         missing: Missing,
         now: Instant,
     ) -> Result<(), String> {
+        if result.extension == OWN && result.id == PLAIN_ROW {
+            return self.run_on_plain_row(front_end, result, action, arguments, missing);
+        }
         let gone = || "that Result is gone".to_owned();
         let owner = self.extension_named(&result.extension).ok_or_else(gone)?;
         let session = self.sessions.get(&front_end).ok_or_else(gone)?;
+        let mut reading = None;
         let searched = match self.index.find(owner, &result.id) {
             Some(slot) => self.index.item(slot).map(ItemRef::Resident),
-            None => session.live[owner.0]
-                .results
-                .iter()
-                .rev()
+            None => (session.live[owner.0].results.iter().rev())
                 .find(|live| live.item.id == result.id)
-                .map(|live| ItemRef::Borrowed(&live.item)),
+                .map(|live| ItemRef::Borrowed(&live.item))
+                .or_else(|| {
+                    let n = self.readings.find(owner, &result.id)?;
+                    reading = Some(n);
+                    Some(ItemRef::Borrowed(self.readings.get(n)?.1))
+                }),
         };
         // Or an Item of one of the owner's list Views.
         let in_view = || self.views.item(owner, &result.id).map(ItemRef::Borrowed);
@@ -270,6 +282,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             .flatten();
         let (target, wanted) = match own {
             Some(own) => Some((owner, own)),
+            // A Reading runs its own Actions alone: what was read from the
+            // text reaches no other Extension.
+            None if reading.is_some() => None,
             None => self
                 .extension_named(&action.extension)
                 .filter(|&ext| ext != owner)
@@ -297,29 +312,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             if missing == Missing::Fail {
                 return Err(cant_run(wanted, absent, &invalid));
             }
-            // The form asks for a wrong value again rather than keeping it.
-            for wrong in &invalid {
-                arguments.remove(&wrong.field);
-            }
-            let id = format!("arguments-{}", self.next_id);
-            self.next_id += 1;
-            let fields = ask_in_form(session, &id, wanted, &arguments, invalid);
-            self.argument_forms.insert(
-                id,
-                ArgumentForm {
-                    front_end,
-                    result: result.clone(),
-                    action: action.clone(),
-                    arguments,
-                    fields,
-                },
-            );
+            let wanted = wanted.clone();
+            self.ask_for_arguments(front_end, result, action, &wanted, arguments, invalid);
             return Ok(());
         }
-        if let Some(home) = &self.home {
-            arguments::absolute_paths(&wanted.arguments, &mut arguments, home);
-        }
-        arguments::written_numbers(&wanted.arguments, &mut arguments);
+        self.complete_arguments(wanted, &mut arguments);
 
         let ext = &self.extensions[target.0];
         if ext.sender().is_none() {
@@ -340,7 +337,19 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return Err(format!("{} stopped answering", ext.name()));
         }
         self.invocations.insert(invocation, (front_end, target));
-        let change = self.picked(front_end, result, action, now);
+        let change = match reading {
+            // The History learns which sort was picked among those on offer,
+            // and nothing of the text or of what was read from it.
+            Some(n) => {
+                self.selected.used();
+                let when = self.when(now);
+                let picked = self.readings.history_id(n);
+                let change = picked.map(|id| self.history.touch(OWN, &id, when));
+                self.store.save(&self.history);
+                change.unwrap_or_default()
+            }
+            None => self.picked(front_end, result, action, now),
+        };
         if !change.is_empty() {
             // Kept by the invocation's number, which the Extension withdraws
             // the pick by.
@@ -352,6 +361,115 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             });
         }
         Ok(())
+    }
+
+    /// Runs `action` on the plain row, on the whole Selected text: its own
+    /// Copy, or a Contributed action on `text` of an Extension the user
+    /// didn't refuse the text. Either uses the text up, and the History
+    /// keeps nothing of it.
+    fn run_on_plain_row(
+        &mut self,
+        front_end: FrontEndId,
+        result: &ResultRef,
+        action: &ActionRef,
+        mut arguments: BTreeMap<String, String>,
+        missing: Missing,
+    ) -> Result<(), String> {
+        let gone = || "that Result is gone".to_owned();
+        let plain = self.plain.as_ref().ok_or_else(gone)?;
+        let text = self.selected.text().ok_or_else(gone)?;
+        if action.extension == OWN && action.id == COPY {
+            let copied = Clipboard::Text(text.to_owned());
+            self.copy(copied);
+            self.selected.used();
+            return Ok(());
+        }
+        let mut item = plain.item().clone();
+        item.kind = ItemKind::Text { text: text.to_owned() };
+        let target = self
+            .extension_named(&action.extension)
+            .filter(|_| !self.refused(&action.extension))
+            .and_then(|ext| {
+                Some((
+                    ext,
+                    contributed_to(&self.contributed, &self.targets, &item, ext, &action.id)?,
+                ))
+            });
+        let Some((target, wanted)) = target else {
+            return Err(format!("the selected text has no Action `{}`", action.id));
+        };
+        let absent = arguments::missing(&wanted.arguments, &arguments);
+        let invalid = arguments::invalid(&wanted.arguments, &arguments);
+        if absent.is_some() || !invalid.is_empty() {
+            if missing == Missing::Fail {
+                return Err(cant_run(wanted, absent, &invalid));
+            }
+            let wanted = wanted.clone();
+            self.ask_for_arguments(front_end, result, action, &wanted, arguments, invalid);
+            return Ok(());
+        }
+        self.complete_arguments(wanted, &mut arguments);
+        let ext = &self.extensions[target.0];
+        if ext.sender().is_none() {
+            return Err(format!("{} isn't running", ext.name()));
+        }
+        let invocation = self.next_id;
+        self.next_id += 1;
+        let answering = ext.send(ToExtension::RunAction {
+            invocation,
+            action: action.id.clone(),
+            item: item.to_ref(),
+            arguments,
+        });
+        if !answering {
+            return Err(format!("{} stopped answering", ext.name()));
+        }
+        self.invocations.insert(invocation, (front_end, target));
+        self.selected.used();
+        Ok(())
+    }
+
+    /// Asks `front_end` in a form for the Arguments of `wanted` that
+    /// `arguments` lacks or holds wrong, to run `action` on `result` once
+    /// it is submitted.
+    fn ask_for_arguments(
+        &mut self,
+        front_end: FrontEndId,
+        result: &ResultRef,
+        action: &ActionRef,
+        wanted: &Action,
+        mut arguments: BTreeMap<String, String>,
+        invalid: Vec<FieldError>,
+    ) {
+        let Some(session) = self.sessions.get(&front_end) else {
+            return;
+        };
+        // The form asks for a wrong value again rather than keeping it.
+        for wrong in &invalid {
+            arguments.remove(&wrong.field);
+        }
+        let id = format!("arguments-{}", self.next_id);
+        self.next_id += 1;
+        let fields = ask_in_form(session, &id, wanted, &arguments, invalid);
+        self.argument_forms.insert(
+            id,
+            ArgumentForm {
+                front_end,
+                result: result.clone(),
+                action: action.clone(),
+                arguments,
+                fields,
+            },
+        );
+    }
+
+    /// Turns `arguments` into what `wanted` is sent: paths made absolute and
+    /// written numbers as digits.
+    fn complete_arguments(&self, wanted: &Action, arguments: &mut BTreeMap<String, String>) {
+        if let Some(home) = &self.home {
+            arguments::absolute_paths(&wanted.arguments, arguments, home);
+        }
+        arguments::written_numbers(&wanted.arguments, arguments);
     }
 
     /// Runs an Action on one of the Daemon's own Results, then closes the menu.

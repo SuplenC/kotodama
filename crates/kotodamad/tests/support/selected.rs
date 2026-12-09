@@ -236,5 +236,6 @@ pub fn row_titles(rows: &[ShownResult]) -> Vec<&str> {
 
 /// The row of the Daemon's own for the Selected text.
 pub fn plain_row(rows: &[ShownResult]) -> Option<&ShownResult> {
-    rows.iter().find(|row| row.extension == "kotodama" && row.item.id == PLAIN_ROW)
+    rows.iter()
+        .find(|row| row.extension == "kotodama" && row.item.id == PLAIN_ROW)
 }

@@ -57,6 +57,7 @@ use crate::open_view::Opening;
 use crate::pick::PICK;
 use crate::problem;
 use crate::rank;
+use crate::selected_rows::PLAIN_ROW;
 use crate::usage::Entry;
 use crate::usage::Used;
 use crate::validation;
@@ -147,6 +148,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             verb: None,
             by_verb: Vec::new(),
             subject: None,
+            plain_action: None,
             searched: false,
             asked_for_menu: false,
             shown_at: None,
@@ -248,7 +250,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     self.forget_result(id, &result, now)
                 } else if daemons && action.id == CLEAR_EXTENSION_HISTORY {
                     self.clear_extension_history(id, &result, now)
-                } else if result.extension == OWN {
+                } else if result.extension == OWN && result.id != PLAIN_ROW {
                     self.run_own(id, &result, &action, &arguments, now)
                 } else {
                     self.run_action(id, &result, &action, arguments, Missing::AskInForm, now)
@@ -566,9 +568,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Whether the menus wait: on a View `kotodama open --view` asked for,
-    /// or on the Selected text an open reads.
+    /// or on the Selected text an open reads and the Readings of it.
     fn holds(&self) -> bool {
-        self.openings.iter().any(Opening::awaited) || self.selected.reading()
+        self.openings.iter().any(Opening::awaited) || self.awaits_selected_text()
     }
 
     /// Passes on what was held back, once nothing is awaited.

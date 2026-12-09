@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use harness::*;
 use kotodama_protocol::*;
-use kotodamad::clock::When;
 use kotodamad::daemon::Event;
 use kotodamad::daemon::Output;
 use kotodamad::discovery::Found;
@@ -38,14 +37,18 @@ fn calculator_desk(more: Vec<Found>, config: &str) -> (Desk, Vec<Ext>) {
 /// Opens on `text` and has the calculator answer with the sum.
 fn open_on_sum(d: &mut Desk, calculator: &Ext) -> u64 {
     let id = d.open_on(SUM, SECOND);
-    d.readings(calculator, id, vec![reading("calculator", "sum", "143,636", "maths", &["sum"])]);
+    d.readings(
+        calculator,
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
     id
 }
 
 #[test]
 fn a_manifest_whose_pattern_isnt_a_regular_expression_is_refused() {
-    let manifest = Manifest::from_toml("name = \"calculator\"\ncommand = [\"x\"]\n[selected_text]\npatterns = ['(']")
-        .unwrap();
+    let manifest =
+        Manifest::from_toml("name = \"calculator\"\ncommand = [\"x\"]\n[selected_text]\npatterns = ['(']").unwrap();
 
     let refused = Found::new(manifest, PathBuf::from("/ext")).unwrap_err();
 
@@ -115,7 +118,11 @@ fn the_open_waits_for_every_extension_asked_to_be_done() {
     let (mut d, exts) = calculator_desk(vec![reader("units", &[r"\d"])], "");
     let id = d.open_on(SUM, SECOND);
 
-    d.readings(&exts[0], id, vec![reading("calculator", "sum", "143,636", "maths", &["sum"])]);
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
     assert_eq!(d.asked(), []);
     d.h.send(
         &exts[1],
@@ -136,7 +143,11 @@ fn the_rows_reach_the_menu_before_it_is_asked_to_open() {
     let (mut d, exts) = calculator_desk(vec![], "");
     let id = d.open_on(SUM, SECOND);
 
-    d.readings(&exts[0], id, vec![reading("calculator", "sum", "143,636", "maths", &["sum"])]);
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
 
     let got = d.got();
     assert_eq!(got.last().map(String::as_str), Some("Toggle"), "{got:?}");
@@ -177,8 +188,16 @@ fn readings_for_an_earlier_open_are_dropped() {
     let second = d.open_on(SUM, SECOND);
     d.menu.drain();
 
-    d.readings(&exts[0], first, vec![reading("calculator", "old", "old sum", "maths", &[])]);
-    d.readings(&exts[0], second, vec![reading("calculator", "sum", "143,636", "maths", &[])]);
+    d.readings(
+        &exts[0],
+        first,
+        vec![reading("calculator", "old", "old sum", "maths", &[])],
+    );
+    d.readings(
+        &exts[0],
+        second,
+        vec![reading("calculator", "sum", "143,636", "maths", &[])],
+    );
 
     assert!(!row_titles(&d.rows()).contains(&"old sum"));
 }
@@ -211,7 +230,10 @@ fn a_reading_whose_sort_isnt_a_name_is_rejected_and_the_rest_kept() {
 
     let reasons = rejected(&exts[0]);
     assert_eq!(reasons.len(), 1, "{reasons:?}");
-    assert!(reasons[0].contains("`bad`") && reasons[0].contains("Maths!"), "{reasons:?}");
+    assert!(
+        reasons[0].contains("`bad`") && reasons[0].contains("Maths!"),
+        "{reasons:?}"
+    );
     let rows = d.rows();
     assert!(row_titles(&rows).contains(&"143,636"));
     assert!(!row_titles(&rows).contains(&"Bad"));
@@ -280,7 +302,10 @@ fn the_plain_row_offers_the_contributed_actions_on_text() {
 
 #[test]
 fn enter_on_the_plain_row_runs_the_web_search_when_it_is_on_offer() {
-    let (mut d, _exts) = calculator_desk(vec![text_action("web-search", "search", "Search the web", &["search"])], "");
+    let (mut d, _exts) = calculator_desk(
+        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        "",
+    );
 
     d.open_on("bonjour", SECOND);
 
@@ -352,7 +377,10 @@ fn a_refused_extensions_actions_are_withheld_from_the_plain_row() {
 
 #[test]
 fn contributed_actions_never_reach_a_reading_even_of_kind_text() {
-    let (mut d, exts) = calculator_desk(vec![text_action("web-search", "search", "Search the web", &["search"])], "");
+    let (mut d, exts) = calculator_desk(
+        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        "",
+    );
     let id = d.open_on(SUM, SECOND);
     let mut read = reading("calculator", "sum", "143,636", "maths", &["sum"]);
     read.item.kind = ItemKind::Text { text: "143636".into() };
@@ -364,7 +392,12 @@ fn contributed_actions_never_reach_a_reading_even_of_kind_text() {
 
     d.run("calculator", "sum", "web-search", "search");
     assert_eq!(sent_text(&exts[1]), []);
-    assert!(!exts[1].drain().iter().any(|message| matches!(message, ToExtension::RunAction { .. })));
+    assert!(
+        !exts[1]
+            .drain()
+            .iter()
+            .any(|message| matches!(message, ToExtension::RunAction { .. }))
+    );
 }
 
 #[test]
@@ -385,7 +418,10 @@ fn copy_on_the_plain_row_copies_the_text_and_uses_it_up() {
 
 #[test]
 fn a_contributed_action_on_the_plain_row_gets_the_text_whole() {
-    let (mut d, exts) = calculator_desk(vec![text_action("web-search", "search", "Search the web", &["search"])], "");
+    let (mut d, exts) = calculator_desk(
+        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        "",
+    );
     let long = "é".repeat(2000);
     d.open_on(&long, SECOND);
     exts[1].drain();
@@ -466,13 +502,14 @@ fn a_reading_is_never_a_learned_choice_nor_in_the_usage_log() {
     d.run("calculator", "sum", "calculator", "copy");
 
     assert!(
-        !d.h.saved.1
+        !d.h.saved
+            .1
             .borrow()
             .iter()
             .any(|entry| matches!(entry.used, Used::Pick { .. }))
     );
     assert_eq!(d.h.daemon.history().learned("sum", u64::MAX).len(), 0);
-    assert_eq!(d.h.daemon.history().frecency("calculator", "sum", When::utc(START)), 0.0);
+    assert!(d.h.daemon.history().picks("calculator", "sum").is_none());
 }
 
 #[test]

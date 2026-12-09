@@ -5,7 +5,7 @@
 //!
 //! - Taking in Items and their edits, and the index's answer once they land.
 //! - Views an Extension updates, and the filters typed into them.
-//! - Live query Results, and the outcome of each Action the Daemon ran.
+//! - Live query Results, Readings, and the outcome of each Action the Daemon ran.
 //!
 //! # Not here
 //!
@@ -134,9 +134,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             FromExtension::JobProgress(job) => self.job_progress(id, &name, job),
             FromExtension::RequestActionCatalog => self.send_catalog(id, &name),
             FromExtension::TargetAction { action, identities } => self.target_action(id, &name, &action, identities),
-            // Readings count only as the answer to a `SelectedText` the
-            // Daemon waits on, and it waits on none.
-            FromExtension::Readings { .. } => {}
+            FromExtension::Readings {
+                selected_text,
+                readings,
+                done,
+            } => self.take_readings(id, selected_text, readings, done, now),
         }
     }
 

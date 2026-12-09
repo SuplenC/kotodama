@@ -46,6 +46,7 @@ pub mod rank;
 mod reserved;
 pub mod schema;
 mod segment;
+mod selected_rows;
 pub mod selected_text;
 mod server;
 mod targets;
