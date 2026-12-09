@@ -255,12 +255,12 @@ fn joined_numbers(text: &str) -> bool {
         return false;
     };
     let parts = text.split(joint);
-    let joins = match joint {
+    let fewest = match joint {
         '-' | '−' => 1,
         '/' | '.' => 2,
         _ => return false,
     };
-    text.matches(joint).count() >= joins
+    text.matches(joint).count() >= fewest
         && parts
             .into_iter()
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
