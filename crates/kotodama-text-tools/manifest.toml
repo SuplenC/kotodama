@@ -31,9 +31,9 @@ patterns = [
     # A JSON object or array: `{` before a key or `}`, `[` before a value or
     # `]`, closed by `}` or `]`.
     '(?s)^\s*(?:\{\s*["}]|\[\s*[\[\]{"\-0-9tfn]).*[\]}]\s*$',
-    # A colour code. `#` and three or four digits without a letter is left
-    # out, as an issue's number.
-    '(?i)^\s*#(?:[0-9a-f]{6}|[0-9a-f]{8}|[0-9]{0,3}[a-f][0-9a-f]{0,3})\s*$',
+    # A colour code: `#` and three, four, six or eight hex digits, digits
+    # alone too.
+    '(?i)^\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\s*$',
     '(?i)^\s*(?:rgba?|hsla?)\s*\([^()]*\)\s*$',
     # Base64, in either alphabet, perhaps wrapped in lines: at least eight
     # characters, one of them not a letter, so no word is taken for it.

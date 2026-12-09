@@ -31,8 +31,9 @@ pub struct Colour {
 
 /// `text` as a colour code, and the notation it is written in. A value out
 /// of range isn't clamped, as CSS would: it reads as no colour, as it is
-/// more likely something else. `#` and three or four digits without a
-/// letter is an issue's number.
+/// more likely something else. `#` and three, four, six or eight hex digits
+/// is a colour, digits alone too: `#333` is a grey as often as `#123` is an
+/// issue's number, and when another Extension reads the issue both show.
 pub fn parse(text: &str) -> Option<(Colour, Notation)> {
     let text = text.trim();
     if let Some(digits) = text.strip_prefix('#') {
@@ -118,7 +119,6 @@ fn hex(digits: &str) -> Option<Colour> {
         Some(if width == 1 { value * 17.0 } else { value })
     };
     let (width, has_alpha) = match digits.len() {
-        3 | 4 if digits.bytes().all(|byte| byte.is_ascii_digit()) => return None,
         3 => (1, false),
         4 => (1, true),
         6 => (2, false),
@@ -230,14 +230,16 @@ fn angle(value: &str) -> Option<f64> {
     ];
     for (unit, degrees) in units {
         if let Some(amount) = value.strip_suffix(unit) {
-            return Some(number(amount)? * degrees);
+            let degrees = number(amount)? * degrees;
+            return degrees.is_finite().then_some(degrees);
         }
     }
     number(value)
 }
 
 /// A CSS number: digits, perhaps signed, with a decimal point or an
-/// exponent; never `inf` or `NaN`, which Rust would read.
+/// exponent, and finite; never `inf` or `NaN`, which Rust would read, nor an
+/// exponent past `f64`'s range, which Rust reads as infinite.
 fn number(text: &str) -> Option<f64> {
     let plain = text
         .bytes()
@@ -245,7 +247,7 @@ fn number(text: &str) -> Option<f64> {
     if !plain || !text.bytes().any(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    text.parse().ok()
+    text.parse().ok().filter(|number: &f64| number.is_finite())
 }
 
 /// A channel or an alpha times 255, rounded to a byte.
