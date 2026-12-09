@@ -352,6 +352,49 @@ fn typed_text_with_whitespace_around_and_lines_is_trimmed_and_sorted() {
 }
 
 #[test]
+fn rows_keep_their_places_while_the_user_types() {
+    let text = "hello world";
+
+    for end in 1..=text.len() {
+        let typed_so_far = &text[..end];
+        assert_eq!(
+            subtitles(&typed(typed_so_far)),
+            ["Uppercase", "Title Case", "Count", "Count", "Count"],
+            "{typed_so_far:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_that_come_and_go_follow_those_always_there() {
+    let results = typed("  b\na  ");
+
+    assert_eq!(
+        subtitles(&results),
+        [
+            "Uppercase",
+            "Title Case",
+            "Count",
+            "Count",
+            "Count",
+            "Trimmed",
+            "Lines Sorted"
+        ]
+    );
+    assert!(results.windows(2).all(|pair| pair[0].score > pair[1].score));
+}
+
+#[test]
+fn whitespace_typing_leaves_at_the_end_is_not_trimmed_but_a_pasted_one_is() {
+    for text in ["hello ", "hello   "] {
+        assert!(!subtitles(&typed(text)).contains(&"Trimmed"), "{text:?}");
+    }
+    for text in [" hello", "hello\n", "hello\t", "a\nb "] {
+        assert!(subtitles(&typed(text)).contains(&"Trimmed"), "{text:?}");
+    }
+}
+
+#[test]
 fn what_typed_text_reads_as_is_the_answer() {
     for (text, answer) in [
         ("aGVsbG8gd29ybGQ=", "hello world"),
