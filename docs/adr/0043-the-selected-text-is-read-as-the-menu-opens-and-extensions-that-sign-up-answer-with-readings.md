@@ -37,7 +37,7 @@ The rule covers the text read as the menu opens: **the Daemon and the Extensions
   - in the Daemon, the event that brings the text, the Readings it holds, and the plain row, none of which prints anything of the text or of a Reading's Item.
 - **It leaves the machine** only when the user runs an Action that needs the network, such as the web search.
 
-**A result the user copies is an ordinary copy.** Enter on a Reading, "Paste result", or Copy on the plain row puts a text on the clipboard because the user asked for it, as any other copy does, and the clipboard history may keep it like any other. That copy is the user's act on a result; the rule above is about the text the Daemon reads without being asked.
+**A result the user copies is an ordinary copy.** Enter on a Reading, "Paste Result", or Copy on the plain row puts a text on the clipboard because the user asked for it, as any other copy does, and the clipboard history may keep it like any other. That copy is the user's act on a result; the rule above is about the text the Daemon reads without being asked.
 
 ## Noting a change without reading it
 
@@ -65,7 +65,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 
   ```toml
   [selected_text]
-  patterns = ['^\s*[-+]?[\d.,]+(\s*[-+*/^]\s*[-+]?[\d.,]+)+\s*$']
+  patterns = ['^[\s\d.,+\-−*/×÷^%()]*\d[\d.,]*[\s+\-−*/×÷^%()][\s\d.,+\-−*/×÷^%()]*\d[\s\d.,+\-−*/×÷^%()]*$']
   ```
 
   At least one pattern; the Daemon refuses a Manifest whose pattern doesn't compile, as it does a trigger. A pattern matches anywhere in the text unless it is anchored.
@@ -76,7 +76,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 - **A row says it is the Selected text's.** A Reading's row and the plain row carry `ShownResult::selected_text`, and a Front end names such a row back with `ResultRef::selected_text`. The Daemon looks for a row so named among the open's Readings and its plain row alone, in the menu the text was read for, and never among them for a row not so named. So a Reading's row runs the Reading for as long as it shows, whatever its Extension sends under the same id since, Item, Live result or View Item; and neither a Reading nor the plain row is reached by an id alone: not by the Fixed menu, an Alias or the History.
 - **A Front end gets of a Reading what it draws**: its title, its subtitle, and the link, path or text of its kind, each cut to its first kilobyte on a character boundary, as the plain row's text is; none of its names and keywords; and its id and Actions whole, since it names the row back by the id. The Daemon keeps the whole Item, and the Extension's `run_action` gets its kind whole.
 - **Not a Live query.** A Live query is the query, sent per keystroke after its debounce; this is the Selected text, sent once per open and never the query. An Extension may have both. The ids are counted apart from Live queries' and name the open. There is no cancel: once the menu hides or opens again, answers to the old id are dropped.
-- **What an Extension does with a Reading's Actions.** The primary Action copies the result (`Outcome::Copy`, which closes the menu), and the second, "Paste result", pastes it (`Outcome::Paste`). A Reading that opens something has that as its primary instead. The Daemon adds nothing to a Reading's Actions: **no Contributed action reaches a Reading**, whatever its kind, `text` included, so what was read from the text goes to no Extension but the one that read it.
+- **What an Extension does with a Reading's Actions.** The primary Action, "Copy Result", copies the result (`Outcome::Copy`, which closes the menu), and the second, "Paste Result", pastes it (`Outcome::Paste`). A Reading that opens something has that as its primary instead. The Daemon adds nothing to a Reading's Actions: **no Contributed action reaches a Reading**, whatever its kind, `text` included, so what was read from the text goes to no Extension but the one that read it.
 
 ## The plain row
 
@@ -140,7 +140,7 @@ The additions go into protocol 1.0, whose layout is pinned again, rather than in
 - **Read on `Shown`.** Rejected: the menu is mapped by then, and the Readings would never be in the first frame.
 - **Read on every `toggle`, without knowing whether the menu opens.** Rejected: a `toggle` that closes the menu would read the text, which the privacy rule forbids.
 - **Answer with Live results.** Rejected: a Reading needs its sort, has no score against a query, and an Extension would have to tell a Live query from the Selected text by its id.
-- **The Daemon adds Copy and Paste result to every Reading.** Rejected: a link opens on Enter, so the Extension decides its Actions, and `Outcome::Copy` and `Outcome::Paste` already do both.
+- **The Daemon adds Copy Result and Paste Result to every Reading.** Rejected: a link opens on Enter, so the Extension decides its Actions, and `Outcome::Copy` and `Outcome::Paste` already do both.
 - **A Toast after a copy.** Rejected: a copy closes the menu, as the calculator's does, and the copied result is what the user asked for.
 - **Keep a copied result out of the clipboard history.** Rejected: it is the user's own copy, and the clipboard history keeps copies.
 - **Order the Readings by the sort picked last.** Rejected: one stray pick would reorder them; Frecency is how every other habit in the menu decays.
