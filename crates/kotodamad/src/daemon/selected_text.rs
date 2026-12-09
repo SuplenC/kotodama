@@ -367,12 +367,13 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
-    /// The open the Selected text was read for is over, so the text and its
-    /// rows go: called when its menu hides or goes away, and when the menu
-    /// is asked again, so text read for a menu that never shows doesn't
-    /// wait for a later open.
+    /// The open the Selected text was read for is over, so the text, a read
+    /// still under way, and its rows go: called when its menu hides or goes
+    /// away, and when the menu is asked again, so text read for a menu that
+    /// never shows doesn't wait for a later open.
     pub(super) fn selected_open_over(&mut self) {
         if self.selected.over() {
+            self.selected_menu = None;
             self.forget_selected_rows();
         }
     }

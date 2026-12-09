@@ -18,9 +18,10 @@
 //!
 //! The open is over once the menu it was read for hides, closes or goes
 //! away, whether or not it ever showed, or once the menu is asked to open
-//! or close again: the text never outlives it. A `Hidden` or `Closed` that
-//! comes while the open still waits is of the showing before, and ends
-//! nothing.
+//! or close again: the text never outlives it, and a read under way ends
+//! with it. A `Hidden` or `Closed` that comes while the open still waits is
+//! of the showing before, and ends nothing; a menu that goes away while it
+//! waits ends it.
 //!
 //! The search side reads the text of this open through
 //! [`SelectedText::text`], and marks it used through
@@ -385,14 +386,10 @@ impl SelectedText {
 
     /// The open the text was read for is over: its menu hid, closed or went
     /// away, whether or not it ever showed, or the menu was asked again.
-    /// The text is dropped; a read under way is for an open still to come,
-    /// and goes on. Returns whether there was text to drop.
+    /// The text is dropped, and a read under way with it: its answer is
+    /// for no open. Returns whether there was either.
     pub fn over(&mut self) -> bool {
-        if let Open::Held { .. } = self.open {
-            self.open = Open::None;
-            return true;
-        }
-        false
+        !matches!(std::mem::replace(&mut self.open, Open::None), Open::None)
     }
 
     /// The Selected text of this open, if one was read.

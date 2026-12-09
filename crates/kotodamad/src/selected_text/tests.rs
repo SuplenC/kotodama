@@ -219,16 +219,17 @@ fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
 }
 
 #[test]
-fn a_read_under_way_is_for_an_open_still_to_come_and_outlives_the_one_before() {
+fn a_read_under_way_ends_with_its_open_and_its_answer_is_dropped() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     changes.note(start);
     let (id, _) = selected.read(start, start + SECOND);
 
-    assert!(!selected.over());
+    assert!(selected.over());
 
-    assert!(selected.reading());
-    assert!(selected.arrived(id, Text::read(b"hello".to_vec()), start));
+    assert!(!selected.reading());
+    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), start));
+    assert_eq!(selected.text(), None);
 }
 
 #[test]
