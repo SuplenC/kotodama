@@ -41,6 +41,7 @@ use crate::index::ItemRef;
 use crate::keywords::Alias;
 use crate::rank;
 use crate::rank::Text;
+use crate::selected_rows;
 use crate::selected_rows::PLAIN_ROW;
 use crate::verbs::Verb;
 
@@ -263,14 +264,23 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     .near_miss_highlights(title, &session.folded, &mut self.highlights);
             }
         }
-        let mut item = item.clone();
+        let reading = matches!(source, Source::Reading(_));
+        let mut item = if reading {
+            let shown = selected_rows::shown_reading(&item);
+            if shown.title.len() < item.title.len() {
+                let chars = shown.title.chars().count();
+                self.highlights.retain(|&at| (at as usize) < chars);
+            }
+            shown
+        } else {
+            item.clone()
+        };
         if let Source::Own(n) = source {
             self.name_own_query(session, n, &mut item);
         }
         if let Some(at) = primary.and_then(|id| item.actions.iter().position(|a| a.id == id)) {
             item.actions[..=at].rotate_right(1);
         }
-        let reading = matches!(source, Source::Reading(_));
         let (extension, mut contributed) = match owner {
             // The Extension decides a Reading's Actions: no Contributed
             // action reaches one, so none gets what was read from the text.

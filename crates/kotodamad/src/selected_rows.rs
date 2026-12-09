@@ -22,6 +22,8 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use kotodama_protocol::Action;
@@ -407,6 +409,49 @@ impl Plain {
     /// Its Actions, each with what the search matches it by.
     pub fn actions(&self) -> impl Iterator<Item = (&ActionRef, &Haystack)> {
         self.actions.iter().map(|(action, haystack)| (action, haystack))
+    }
+}
+
+/// A Reading's Item as a Front end gets it: what it draws, its title and
+/// subtitle and the link, path or text of its kind, each cut to
+/// [`FRONT_END_BYTES`] as the plain row's text is, and none of its names and
+/// keywords, which it never draws. Its id is whole, as the Front end names
+/// the row back by it, and so are its Actions. The Extension's `run_action`
+/// gets the whole Item's kind, which the Daemon keeps.
+#[must_use]
+pub fn shown_reading(item: &Item) -> Item {
+    let kept = |text: &str| cut(text, FRONT_END_BYTES).to_owned();
+    let kind = match &item.kind {
+        ItemKind::Url { url } => ItemKind::Url { url: kept(url) },
+        ItemKind::Text { text } => ItemKind::Text { text: kept(text) },
+        ItemKind::File { path } => ItemKind::File { path: kept_path(path) },
+        ItemKind::Folder { path } => ItemKind::Folder { path: kept_path(path) },
+        ItemKind::Project { path } => ItemKind::Project { path: kept_path(path) },
+        kind => kind.clone(),
+    };
+    Item {
+        id: item.id.clone(),
+        kind,
+        title: kept(&item.title),
+        subtitle: item.subtitle.as_deref().map(kept),
+        icon: item.icon.clone(),
+        names: Vec::new(),
+        identity: item.identity.clone(),
+        keywords: Vec::new(),
+        hidden: item.hidden,
+        app_only: item.app_only,
+        weak_keywords: Vec::new(),
+        yields: item.yields,
+        actions: item.actions.clone(),
+    }
+}
+
+/// `path` cut to [`FRONT_END_BYTES`] on a character boundary. A path that
+/// came over the wire is UTF-8; one that isn't is kept as it is.
+fn kept_path(path: &Path) -> PathBuf {
+    match path.to_str() {
+        Some(text) => PathBuf::from(cut(text, FRONT_END_BYTES)),
+        None => path.to_owned(),
     }
 }
 
