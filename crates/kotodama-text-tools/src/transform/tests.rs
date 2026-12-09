@@ -34,6 +34,34 @@ fn title_case_keeps_a_combining_accent_on_its_letter() {
 }
 
 #[test]
+fn title_case_lowers_the_rest_of_a_word_as_a_whole_with_its_final_sigma() {
+    assert_eq!(title("ΟΔΟΣ"), "Οδος");
+    assert_eq!(title("ΟΔΟΣ ΚΑΙ ΣΟΦΙΑ"), "Οδος Και Σοφια");
+}
+
+#[test]
+fn title_case_writes_a_digraph_in_its_titlecase() {
+    assert_eq!(title("ǆungla"), "ǅungla");
+    assert_eq!(title("Ǆungla"), "ǅungla");
+    assert_eq!(title("ǉubav ǌegoš ǳ"), "ǈubav ǋegoš ǲ");
+}
+
+#[test]
+fn title_case_writes_a_letter_whose_uppercase_is_two_with_only_the_first_uppercase() {
+    assert_eq!(title("ßa"), "Ssa");
+    assert_eq!(title("ﬁsh ﬄy"), "Fish Ffly");
+    assert_eq!(title("ŉa"), "ʼNa");
+}
+
+#[test]
+fn title_case_keeps_letters_whose_titlecase_is_not_their_uppercase() {
+    // Georgian is written without capitals: its uppercase is for headings only.
+    assert_eq!(title("გამარჯობა"), "გამარჯობა");
+    // A Greek letter with a subscript iota takes it along, not as a capital iota.
+    assert_eq!(title("ᾳ ᾀ"), "ᾼ ᾈ");
+}
+
+#[test]
 fn trim_takes_unicode_whitespace_off_both_ends() {
     assert_eq!(trim("  a b \r\n"), "a b");
     assert_eq!(trim("\u{3000}x\u{a0}"), "x");
