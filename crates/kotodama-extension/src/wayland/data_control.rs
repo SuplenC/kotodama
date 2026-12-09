@@ -110,6 +110,15 @@ impl DataControl {
         Ok(DataControl::Wlr(manager, device))
     }
 
+    /// Whether the protocol bound tells of the primary selection:
+    /// wlr-data-control has done so only since its second version.
+    pub fn follows_primary(&self) -> bool {
+        match self {
+            DataControl::Ext(..) => true,
+            DataControl::Wlr(manager, _) => manager.version() >= 2,
+        }
+    }
+
     /// The protocol bound, for logs.
     pub fn protocol(&self) -> &'static str {
         match self {

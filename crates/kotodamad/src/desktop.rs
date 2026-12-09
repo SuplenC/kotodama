@@ -657,6 +657,7 @@ mod linux {
             // of the text.
             if state.primary.changes.is_some()
                 && let Ok(data) = &data
+                && data.follows_primary()
             {
                 log::debug!("following the primary selection through {}", data.protocol());
             }
