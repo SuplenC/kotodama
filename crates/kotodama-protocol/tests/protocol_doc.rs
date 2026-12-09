@@ -273,7 +273,8 @@ fn describe_extension_message(label: &str) -> Option<&'static str> {
         "ToExtension::selected_text" => {
             "The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns \
              match it. Answer with `readings` naming the same `id`. Hold none of the text once answered, only \
-             what a Reading's Actions need, until one runs, the next `selected_text` comes, or ten minutes pass."
+             what a Reading's Actions need, until one runs, the next `selected_text` comes, or ten minutes of real \
+             time pass, suspend included."
         }
         "ToExtension::rejected" => {
             "The Daemon refused something the Extension sent, and says why in words for its author: a message \

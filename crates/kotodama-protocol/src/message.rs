@@ -95,7 +95,8 @@ pub enum ToExtension {
     /// Manifest's `[selected_text]` patterns match it. Answer with
     /// [`FromExtension::Readings`] naming `id`, and hold none of the text
     /// once answered: only what a Reading's Actions need, until one runs,
-    /// the next Selected text comes, or ten minutes pass.
+    /// the next Selected text comes, or ten minutes of real time pass,
+    /// suspend included.
     SelectedText {
         /// Names this opening in the Readings that answer it.
         id: u64,
