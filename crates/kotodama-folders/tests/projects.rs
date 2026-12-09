@@ -11,6 +11,8 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use kotodama_folders::forge::Forge;
+use kotodama_folders::forge::Repository;
 use kotodama_folders::projects;
 use kotodama_folders::projects::Project;
 use kotodama_folders::projects::ProjectFolder;
@@ -256,4 +258,61 @@ fn folders_are_searched_together_so_a_name_in_both_is_told_apart() {
 fn a_folder_that_doesnt_exist_finds_nothing() {
     let (_dir, search) = search();
     assert!(find(&search.join("missing"), 2).is_empty());
+}
+
+fn on_github(path: &str) -> Option<Repository> {
+    Some(Repository {
+        forge: Forge::GitHub,
+        path: path.to_owned(),
+    })
+}
+
+#[test]
+fn a_repository_knows_its_remote_on_a_forge_and_its_worktrees_share_it() {
+    let (_dir, search) = search();
+    let app = search.join("app");
+    repo(&app);
+    git(&app, &["remote", "add", "origin", "git@github.com:me/app.git"]);
+    git(&app, &["worktree", "add", "-q", "-b", "side", "../side"]);
+    repo(&search.join("local"));
+
+    let found = find(&search, 2);
+    assert_eq!(named(&found, "app").remote, on_github("me/app"));
+    assert_eq!(named(&found, "app#side").remote, on_github("me/app"));
+    assert_eq!(named(&found, "local").remote, None);
+}
+
+#[test]
+fn a_bare_repository_and_a_submodule_have_remotes_of_their_own() {
+    let (_dir, search) = search();
+    let bare = search.join("projects/bare");
+    fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    git(&bare, &["remote", "add", "origin", "https://github.com/me/bare.git"]);
+    let library = search.join("outside/lib");
+    repo(&library);
+    let app = search.join("projects/app");
+    repo(&app);
+    git(&app, &["remote", "add", "origin", "git@github.com:me/app.git"]);
+    git(
+        &app,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            library.to_str().unwrap(),
+            "vendor/lib",
+        ],
+    );
+    git(
+        &app.join("vendor/lib"),
+        &["remote", "set-url", "origin", "git@github.com:them/lib.git"],
+    );
+
+    let found = find(&search.join("projects"), 2);
+    assert_eq!(named(&found, "bare").remote, on_github("me/bare"));
+    assert_eq!(named(&found, "app").remote, on_github("me/app"));
+    assert_eq!(named(&found, "app>lib").remote, on_github("them/lib"));
 }
