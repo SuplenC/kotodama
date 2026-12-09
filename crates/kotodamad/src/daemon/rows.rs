@@ -265,16 +265,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
         }
         let reading = matches!(source, Source::Reading(_));
-        let mut item = if reading {
-            let shown = selected_rows::shown_reading(&item);
-            if shown.title.len() < item.title.len() {
-                let chars = shown.title.chars().count();
-                self.highlights.retain(|&at| (at as usize) < chars);
-            }
-            shown
-        } else {
-            item.clone()
-        };
+        let mut item = row_item(&item, reading, &mut self.highlights);
         if let Source::Own(n) = source {
             self.name_own_query(session, n, &mut item);
         }
@@ -579,4 +570,18 @@ fn may_ask(action: &Action) -> bool {
             .arguments
             .iter()
             .any(|argument| !argument.optional || argument.kind == ArgumentKind::Number)
+}
+
+/// The Item a row carries: a Reading's as a Front end gets it, without the
+/// `highlights` past its title once cut; any other whole.
+fn row_item(item: &Item, reading: bool, highlights: &mut Vec<u32>) -> Item {
+    if !reading {
+        return item.clone();
+    }
+    let shown = selected_rows::shown_reading(item);
+    if shown.title.len() < item.title.len() {
+        let chars = shown.title.chars().count();
+        highlights.retain(|&at| (at as usize) < chars);
+    }
+    shown
 }
