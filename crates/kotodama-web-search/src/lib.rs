@@ -7,7 +7,7 @@
 //!
 //! - The settings: `engines` and the default engines, and the `translate` and `define` pages.
 //! - What counts as an address, and the scheme it opens with.
-//! - What counts as an email address or a path, and the Reading of each.
+//! - What counts as an email address, and the Reading of a link or one.
 //! - The language pages are asked for, from the locale.
 //! - The Live query results for a query, and what an Action on one of its Items or on plain text
 //!   does.
@@ -15,6 +15,7 @@
 //! # Not here
 //!
 //! - The protocol loop: `main.rs`.
+//! - What a path Reading may open, and the thread that looks at the disk for it: [`paths`].
 //! - Filling a URL template and the opener it runs: [`kotodama_extension::url`], shared with
 //!   Quicklinks.
 //! - Which queries the Extension is asked and where its Results rank: the Daemon's
@@ -22,11 +23,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod paths;
+
 use std::env;
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::path::PathBuf;
 
 use kotodama_extension::config;
 use kotodama_extension::url;
@@ -39,6 +39,8 @@ use kotodama_protocol::LiveResult;
 use kotodama_protocol::Reading;
 use kotodama_protocol::Table;
 use kotodama_protocol::Value;
+
+use crate::paths::PathCandidate;
 
 /// The one Action of every Live result, and a Reading's primary: opens its URL, or a Reading's
 /// path.
@@ -359,7 +361,7 @@ pub fn command(action: &str, item: &ItemRef) -> Option<Vec<String>> {
 }
 
 /// One sort of [`Reading`] this Extension gives.
-struct Sort {
+pub(crate) struct Sort {
     /// Its name among `READING_SORTS`.
     name: &'static str,
     /// Its Item's id: the same for every text, so it never holds one.
@@ -384,7 +386,7 @@ const EMAIL: Sort = Sort {
     keywords: ["email", "mail"],
     copy: "Copy address",
 };
-const PATH: Sort = Sort {
+pub(crate) const PATH: Sort = Sort {
     name: "path",
     id: "reading:path",
     icon: "document-open",
@@ -392,16 +394,39 @@ const PATH: Sort = Sort {
     copy: "Copy path",
 };
 
-/// The Reading of the Selected text `text`, if it is one address ([`address`]), one email
-/// address, or one path, absolute or in `home` after `~/`, to a folder or to a regular file that
-/// opening can't run: one with no execute bit that is no `.desktop` file. Each opens on Enter;
-/// its subtitle is what opens.
+/// What the Selected text is, before any path in it is looked at on disk.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one is made per Selected text and matched at once; boxing the Reading only adds an allocation"
+)]
+pub enum Selected {
+    /// A link or an email address, read without touching the disk.
+    Reading(Reading),
+    /// What may be a path, read once [`PathCandidate::check`] has looked at it.
+    Path(PathCandidate),
+    /// Nothing this Extension reads.
+    Nothing,
+}
+
+impl std::fmt::Debug for Selected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Selected::Reading(reading) => f.debug_tuple("Reading").field(reading).finish(),
+            Selected::Path(candidate) => f.debug_tuple("Path").field(candidate).finish(),
+            Selected::Nothing => f.write_str("Nothing"),
+        }
+    }
+}
+
+/// What the Selected text `text` is: one address ([`address`]) or one email address, read at
+/// once, or one path, absolute or in `home` after `~/`, left to [`PathCandidate::check`]. Each
+/// Reading opens on Enter; its subtitle is what opens.
 ///
-/// A path costs a `stat` or two, and nothing else touches the disk or the network.
-pub fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
+/// Nothing here touches the disk or the network.
+pub fn read(text: &str, home: Option<&Path>) -> Selected {
     let text = text.trim();
     if let Some(url) = address(text) {
-        return Some(read_as(
+        return Selected::Reading(read_as(
             &LINK,
             ItemKind::Url { url: url.clone() },
             format!("Open {text}"),
@@ -410,48 +435,20 @@ pub fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
     }
     if let Some(address) = email(text) {
         let url = format!("{MAILTO}{address}");
-        return Some(read_as(
+        return Selected::Reading(read_as(
             &EMAIL,
             ItemKind::Url { url: url.clone() },
             format!("Email {address}"),
             url,
         ));
     }
-    let path = path(text, home)?;
-    let shown = path.to_str()?.to_owned();
-    // A `stat` that follows a link, as the opener does.
-    let metadata = fs::metadata(&path).ok()?;
-    let kind = if metadata.is_dir() {
-        ItemKind::Folder { path }
-    } else if metadata.is_file() && !may_run(&path, &metadata) {
-        ItemKind::File { path }
-    } else {
-        return None;
-    };
-    Some(read_as(&PATH, kind, format!("Open {text}"), shown))
-}
-
-/// Whether opening the regular file at `path` may run something rather than show it: it has an
-/// execute bit, which a file manager's opener may take as leave to run it, or it is a `.desktop`
-/// file, by its own name or its link's target's, which KDE's opener runs as the launcher it is.
-/// It is a `.desktop` file, too, when it can't be told.
-fn may_run(path: &Path, metadata: &fs::Metadata) -> bool {
-    if metadata.permissions().mode() & 0o111 != 0 || is_desktop_file(path) {
-        return true;
-    }
-    match fs::symlink_metadata(path) {
-        Ok(link) if link.is_symlink() => fs::canonicalize(path).map_or(true, |target| is_desktop_file(&target)),
-        Ok(_) => false,
-        Err(_) => true,
+    match paths::candidate(text, home) {
+        Some(candidate) => Selected::Path(candidate),
+        None => Selected::Nothing,
     }
 }
 
-fn is_desktop_file(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("desktop"))
-}
-
-fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Reading {
+pub(crate) fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Reading {
     Reading {
         sort: sort.name.to_owned(),
         item: Item {
@@ -474,8 +471,8 @@ fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Read
 
 /// The email address `text` is, without a `mailto:` before it: a local part of ASCII letters,
 /// digits, `.`, `_`, `+` and `-`, neither starting nor ending with a dot nor with two in a row,
-/// then a domain name whose
-/// top-level domain is two letters or more. Its characters need no encoding after `mailto:`.
+/// then a domain name whose top-level domain is two letters or more. Its characters need no
+/// encoding after `mailto:`.
 fn email(text: &str) -> Option<&str> {
     let address = match text.get(..MAILTO.len()) {
         Some(scheme) if scheme.eq_ignore_ascii_case(MAILTO) => &text[MAILTO.len()..],
@@ -492,18 +489,6 @@ fn email(text: &str) -> Option<&str> {
     let (rest, tld) = domain.rsplit_once('.')?;
     let domain_ok = tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic) && rest.split('.').all(is_label);
     (local_ok && domain_ok).then_some(address)
-}
-
-/// The absolute path `text` names, if it is one word that starts with `/`, or with `~/` and
-/// there is a `home`.
-fn path(text: &str, home: Option<&Path>) -> Option<PathBuf> {
-    if text.contains(char::is_whitespace) {
-        return None;
-    }
-    if let Some(rest) = text.strip_prefix("~/") {
-        return Some(home?.join(rest));
-    }
-    text.starts_with('/').then(|| PathBuf::from(text))
 }
 
 /// What an Action does.

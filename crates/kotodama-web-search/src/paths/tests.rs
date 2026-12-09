@@ -34,7 +34,14 @@ fn held() -> (PathChecks, Held) {
         move |id, reading| answer_sender.send((id, reading)).is_ok(),
     )
     .unwrap();
-    (checks, Held { started, release, answers })
+    (
+        checks,
+        Held {
+            started,
+            release,
+            answers,
+        },
+    )
 }
 
 #[test]

@@ -6,9 +6,11 @@
 //! does.
 //!
 //! It also reads the Selected text that is an address, an email address or a
-//! path that exists, and offers Search the web, Translate and Define on plain
-//! text, such as the menu's row for the Selected text. Nothing leaves the
-//! machine before the user runs one, which opens the browser.
+//! path to a folder or a file, and offers Search the web, Translate and Define
+//! on plain text, such as the menu's row for the Selected text. A path is
+//! looked at on a thread of its own, so a hung mount never holds up the loop.
+//! Nothing leaves the machine before the user runs one, which opens the
+//! browser.
 //!
 //! ```toml
 //! [extensions.web-search]
@@ -27,7 +29,8 @@
 //!
 //! # Owns
 //!
-//! - The protocol loop: the config, each Live query, each Selected text and each Action.
+//! - The protocol loop: the config, each Live query, each Selected text, each path checked and each
+//!   Action.
 //!
 //! # Not here
 //!
@@ -40,15 +43,20 @@ use std::process::ExitCode;
 
 use kotodama_extension::Connection;
 use kotodama_extension::Event;
+use kotodama_extension::Writer;
 use kotodama_extension::launch;
 use kotodama_protocol::Clipboard;
 use kotodama_protocol::FromExtension;
 use kotodama_protocol::Outcome;
+use kotodama_protocol::Reading;
 use kotodama_protocol::Table;
 use kotodama_protocol::ToExtension;
 use kotodama_web_search::Config;
 use kotodama_web_search::Run;
-use kotodama_web_search::reading;
+use kotodama_web_search::Selected;
+use kotodama_web_search::paths::PathCandidate;
+use kotodama_web_search::paths::PathChecks;
+use kotodama_web_search::read;
 use kotodama_web_search::results;
 use kotodama_web_search::system_language;
 
@@ -56,10 +64,22 @@ fn main() -> ExitCode {
     kotodama_extension::main("kotodama-web-search", run)
 }
 
+/// A path the paths thread checked: the Selected text's id, and its Reading if it has one.
+struct Checked {
+    id: u64,
+    reading: Option<Reading>,
+}
+
 fn run() -> Result<(), kotodama_protocol::Error> {
     let Connection {
-        mut writer, received, ..
-    } = kotodama_extension::connect::<()>()?;
+        mut writer,
+        events,
+        received,
+    } = kotodama_extension::connect::<Checked>()?;
+    let paths = PathChecks::start(PathCandidate::check, move |id, reading| {
+        events.send(Event::Own(Checked { id, reading })).is_ok()
+    })
+    .map_err(kotodama_protocol::Error::Io)?;
     let language = system_language();
     let home = std::env::home_dir();
     let mut config = Config::read(&Table::new(), &language);
@@ -75,13 +95,17 @@ fn run() -> Result<(), kotodama_protocol::Error> {
                     done: true,
                 })?;
             }
-            Event::Message(ToExtension::SelectedText { id, text }) => {
-                writer.send(&FromExtension::Readings {
-                    selected_text: id,
-                    readings: reading(&text, home.as_deref()).into_iter().collect(),
-                    done: true,
-                })?;
-            }
+            Event::Message(ToExtension::SelectedText { id, text }) => match read(&text, home.as_deref()) {
+                Selected::Reading(reading) => answer(&mut writer, id, Some(reading))?,
+                // The paths thread answers it once it has looked at the disk.
+                Selected::Path(candidate) => {
+                    if let Some(replaced) = paths.check(id, candidate) {
+                        answer(&mut writer, replaced, None)?;
+                    }
+                }
+                Selected::Nothing => answer(&mut writer, id, None)?,
+            },
+            Event::Own(Checked { id, reading }) => answer(&mut writer, id, reading)?,
             Event::Message(ToExtension::RunAction {
                 invocation,
                 action,
@@ -105,9 +129,18 @@ fn run() -> Result<(), kotodama_protocol::Error> {
                 };
                 writer.send(&FromExtension::ActionDone { invocation, outcome })?;
             }
-            Event::Message(_) | Event::Own(()) => {}
+            Event::Message(_) => {}
             Event::Hangup => break,
         }
     }
     Ok(())
+}
+
+/// Answers the Selected text `id` with its Reading, if it has one, and says no more will follow.
+fn answer(writer: &mut Writer, id: u64, reading: Option<Reading>) -> Result<(), kotodama_protocol::Error> {
+    writer.send(&FromExtension::Readings {
+        selected_text: id,
+        readings: reading.into_iter().collect(),
+        done: true,
+    })
 }
