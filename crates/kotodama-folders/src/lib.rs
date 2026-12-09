@@ -22,6 +22,7 @@
 pub mod forge;
 pub mod items;
 pub mod projects;
+pub mod recency;
 pub mod reference;
 pub mod scan;
 pub mod scripts;
