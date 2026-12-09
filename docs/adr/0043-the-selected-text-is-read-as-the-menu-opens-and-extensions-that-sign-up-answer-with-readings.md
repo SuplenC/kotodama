@@ -32,6 +32,7 @@ The rule covers the text read as the menu opens: **the Daemon and the Extensions
   - a `Reading` its `sort` alone, and its whole Item as `<redacted>`: the title is worked out from the text, and the id and subtitle may hold it;
   - a `ShownResult`, the row a Front end gets, its Item as `<redacted>` beside its kind's name: a Reading's id, and the link or path of its kind, may hold the text;
   - a `ResultRef` that names a row of the Selected text, its id, as a `FromFrontEnd::RunAction` carries it;
+  - an `ItemRef`, as `ToExtension::RunAction` names a Reading's Item back to its Extension, everything but its kind's name, always: nothing in it tells a Reading from any other Item;
   - in the Daemon, the event that brings the text, the Readings it holds, and the plain row, none of which prints anything of the text or of a Reading's Item.
 - **It leaves the machine** only when the user runs an Action that needs the network, such as the web search.
 

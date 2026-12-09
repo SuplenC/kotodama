@@ -84,11 +84,24 @@ pub struct Item {
 /// An Item's id and kind, without anything shown on screen. This is how the
 /// Daemon names an Item to the Extension whose Action runs on it, including a
 /// Contributed action's Extension, which never sees the rest of the Item.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+///
+/// Its `Debug` prints the kind's name alone: the Item may be a Reading of the
+/// Selected text, whose id, and the link, path or text of whose kind, may
+/// hold that text, and nothing here tells it from any other Item.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "ItemRefOwned")]
 pub struct ItemRef {
     pub id: String,
     pub kind: ItemKind,
+}
+
+impl fmt::Debug for ItemRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ItemRef")
+            .field("kind", &self.kind.name())
+            .field("id", &format_args!("<redacted>"))
+            .finish()
+    }
 }
 
 impl fmt::Debug for Item {
