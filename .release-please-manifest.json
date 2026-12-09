@@ -12,5 +12,6 @@
   "crates/kotodama-folders": "0.0.0",
   "crates/kotodama-hyprland": "0.0.0",
   "crates/kotodama-system": "0.0.0",
+  "crates/kotodama-text-tools": "0.0.0",
   "crates/kotodama-web-search": "0.0.0"
 }

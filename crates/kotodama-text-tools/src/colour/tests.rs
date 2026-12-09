@@ -33,7 +33,10 @@ fn three_or_four_digits_without_a_letter_are_an_issue_not_a_colour() {
 
 #[test]
 fn rgb_reads_with_commas_spaces_percentages_and_alpha() {
-    assert_eq!(parse("rgb(255, 136, 0)").map(|(_, notation)| notation), Some(Notation::Rgb));
+    assert_eq!(
+        parse("rgb(255, 136, 0)").map(|(_, notation)| notation),
+        Some(Notation::Rgb)
+    );
     assert_eq!(written("rgb(255, 136, 0)", Notation::Hex), "#ff8800");
     assert_eq!(written("rgb(255 136 0)", Notation::Hex), "#ff8800");
     assert_eq!(written("rgb(255 136 0 / 50%)", Notation::Hex), "#ff880080");
@@ -65,9 +68,15 @@ fn what_isnt_an_rgb_colour_doesnt_read() {
 
 #[test]
 fn hsl_reads_with_any_angle_unit() {
-    assert_eq!(parse("hsl(120, 100%, 50%)").map(|(_, notation)| notation), Some(Notation::Hsl));
+    assert_eq!(
+        parse("hsl(120, 100%, 50%)").map(|(_, notation)| notation),
+        Some(Notation::Hsl)
+    );
     assert_eq!(written("hsl(120, 100%, 50%)", Notation::Hex), "#00ff00");
-    assert_eq!(written("hsl(120deg 100% 25% / 0.5)", Notation::Rgb), "rgba(0, 128, 0, 0.5)");
+    assert_eq!(
+        written("hsl(120deg 100% 25% / 0.5)", Notation::Rgb),
+        "rgba(0, 128, 0, 0.5)"
+    );
     assert_eq!(written("hsla(0.5turn, 100%, 50%, 1)", Notation::Hex), "#00ffff");
     assert_eq!(written("hsl(-120, 100%, 50%)", Notation::Hex), "#0000ff");
     assert_eq!(written("hsl(480, 100%, 50%)", Notation::Hex), "#00ff00");
@@ -75,7 +84,13 @@ fn hsl_reads_with_any_angle_unit() {
 
 #[test]
 fn what_isnt_an_hsl_colour_doesnt_read() {
-    for text in ["hsl(1, 2)", "hsl(0, 101%, 50%)", "hsl(0, 50%, -1%)", "hsl(0px, 50%, 50%)", "hsl(x, 1%, 1%)"] {
+    for text in [
+        "hsl(1, 2)",
+        "hsl(0, 101%, 50%)",
+        "hsl(0, 50%, -1%)",
+        "hsl(0px, 50%, 50%)",
+        "hsl(x, 1%, 1%)",
+    ] {
         assert!(parse(text).is_none(), "{text}");
     }
 }

@@ -109,6 +109,7 @@ assert
     "kotodama-calculator"
     "kotodama-clipboard"
     "kotodama-emoji"
+    "kotodama-text-tools"
     "kotodama-web-search"
   ];
 assert
@@ -118,6 +119,7 @@ assert
     "kotodama-emoji"
     "kotodama-folders"
     "kotodama-hyprland"
+    "kotodama-text-tools"
     "kotodama-web-search"
   ];
 # Only the package with the enabled Extensions is installed, never the full one.
@@ -137,6 +139,7 @@ assert
     "kotodama-calculator"
     "kotodama-clipboard"
     "kotodama-emoji"
+    "kotodama-text-tools"
     "kotodama-web-search"
     "kotodama-hello"
   ];
@@ -173,8 +176,8 @@ pkgs.runCommand "kotodama-home-manager-extensions-test"
         test -x "$dir/$name/kotodama-$name"
       done
     }
-    extensions ${defaults.programs.kotodama.finalPackage.extensions} apps calculator clipboard emoji web-search
-    extensions ${switched.programs.kotodama.finalPackage.extensions} calculator clipboard emoji folders hyprland web-search
+    extensions ${defaults.programs.kotodama.finalPackage.extensions} apps calculator clipboard emoji text-tools web-search
+    extensions ${switched.programs.kotodama.finalPackage.extensions} calculator clipboard emoji folders hyprland text-tools web-search
 
     # The units start the wrapped Daemon, whose XDG_DATA_DIRS leads with the
     # Extensions installed beside it.
@@ -186,7 +189,7 @@ pkgs.runCommand "kotodama-home-manager-extensions-test"
     # the directory its wrapper puts first on XDG_DATA_DIRS.
     share=${extra.programs.kotodama.finalPackage.extensions}/share
     got=$(ls "$share/kotodama/extensions" | tr '\n' ' ')
-    if [ "$got" != "apps calculator clipboard emoji hello web-search " ]; then
+    if [ "$got" != "apps calculator clipboard emoji hello text-tools web-search " ]; then
       echo "$share/kotodama/extensions holds $got"
       exit 1
     fi

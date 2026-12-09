@@ -8,7 +8,7 @@ Kotodama is a command menu for Wayland desktops. You type, and it finds and does
 - **A Quickshell QML module** written in Rust (cxx-qt) gives QML a native result model. QML only draws the results.
 - **Extensions** are separate processes in any language. They speak a protocol whose wire format is negotiated (JSON, MessagePack, Protocol Buffers or postcard), so a crashing Extension never takes down the menu. From protocol 1.0 on, a newer Daemon keeps talking to an Extension built for an older version. [docs/extensions.md](docs/extensions.md) is the guide to writing one, and `kotodama extension new` starts one.
 
-Status: early, before v1. The protocol, the Daemon, the Quickshell Front end with its Views and Action panel, and the apps, clipboard history, calculator, emoji, folders, Hyprland, system, web search and AI Bundled extensions work. See `docs/adr/0001-architecture.md` and the issues.
+Status: early, before v1. The protocol, the Daemon, the Quickshell Front end with its Views and Action panel, and the apps, clipboard history, calculator, emoji, text tools, folders, Hyprland, system, web search and AI Bundled extensions work. See `docs/adr/0001-architecture.md` and the issues.
 
 ## Installing
 
@@ -18,7 +18,7 @@ Kotodama ships as separate packages, each versioned and released on its own (see
 | --- | --- | --- |
 | `kotodama-core` | `kotodama` (the `kotodama` and `kotodamad` crates) | the `kotodama` command, the Daemon, and its systemd user units in `lib/systemd/user/`; no Extensions |
 | `kotodama-qml` | `kotodama-qml` | the Front end: the `Kotodama` QML module, in `lib/qt-6/qml/`, and the ready menu, a Quickshell config, in `share/kotodama/quickshell/` |
-| `kotodama-<name>` | `kotodama-<name>` | one Bundled extension, in `share/kotodama/extensions/<name>/`: `apps`, `calculator`, `clipboard`, `emoji`, `web-search`, `ai`, `folders`, `hyprland`, `system` |
+| `kotodama-<name>` | `kotodama-<name>` | one Bundled extension, in `share/kotodama/extensions/<name>/`: `apps`, `calculator`, `clipboard`, `emoji`, `text-tools`, `web-search`, `ai`, `folders`, `hyprland`, `system` |
 
 `default`, also `kotodama` and `kotodama-full`, puts them all together, as one package with three outputs: `out` (the command, a Daemon that finds the Bundled extensions, its units; also the `kotodamad` package), `qml` (the Front end) and `extensions` (every Bundled extension; also the `kotodama-extensions` package). Its `withExtensions` makes the same with only the Extensions you pick: `kotodama.withExtensions (exts: [ exts.apps exts.calculator ])`. The overlay's `pkgs.kotodamaPackages` holds the separate packages.
 
@@ -36,7 +36,7 @@ Which compositors it works on is in [Compositor support](docs/try-it.md#composit
     enable = true;
     # The menu runs in a Quickshell of its own, with the graphical session
     # (`frontEnd.enable`, on unless home-manager runs a Quickshell of yours).
-    # apps, calculator, clipboard, emoji and web-search are on unless turned off.
+    # apps, calculator, clipboard, emoji, text-tools and web-search are on unless turned off.
     extensions.hyprland.enable = true;
     # Written to ~/.config/kotodama/home-manager.toml; any other *.toml there still applies.
     settings = {
@@ -51,7 +51,7 @@ Which compositors it works on is in [Compositor support](docs/try-it.md#composit
 
 | Option | Unset |
 | --- | --- |
-| `extensions.{apps, calculator, clipboard, emoji, web-search}.enable` | on |
+| `extensions.{apps, calculator, clipboard, emoji, text-tools, web-search}.enable` | on |
 | `extensions.{folders, hyprland, ai, system}.enable` | off |
 | `extraExtensions` | `[ ]` |
 | `strictExtensions` | `false` |
@@ -72,7 +72,7 @@ Every config table below also has typed options, so a typo or a value of the wro
 | `ranking.kinds` | `[ranking]` |
 | `selectedText.{enabled, freshSeconds, refused, primaryAction}` | `[selected_text]` |
 | `quicklinkDefaults.opener` | `[quicklink_defaults]` |
-| `extensions.<name>.{word, inSearch, boost}`, for every Extension above and below, and `system` and `hyprland` (`prefix` is the old name of `word`, still read) | `word`, `in_search` and `boost` in `[extensions.<name>]` (see [Apps](#apps) and [Ranking that learns](#ranking-that-learns)) |
+| `extensions.<name>.{word, inSearch, boost}`, for every Extension above and below, and `system`, `hyprland` and `text-tools` (`prefix` is the old name of `word`, still read) | `word`, `in_search` and `boost` in `[extensions.<name>]` (see [Apps](#apps) and [Ranking that learns](#ranking-that-learns)) |
 | `extensions.apps.{terminal, hidden, names, withdrawWithin}` | `[extensions.apps]` |
 | `extensions.clipboard.{maxEntries, maxAgeDays}` | `[extensions.clipboard]` |
 | `extensions.calculator.{network, ratesUrl, decimalSeparator, dates}` | `[extensions.calculator]` |
@@ -479,6 +479,29 @@ in_search = false
 The characters are Indexed items, sent once at start, so the Daemon searches them as any other Items and ranks them by Frecency, with no round trip on a keystroke. They are Unicode Emoji 17 and CLDR 48's English names and keywords (Unicode License v3, `data/LICENSE-UNICODE`), kept compact in `data/emoji.tsv` (`data/update.sh` regenerates it), built into the binary and read in place.
 
 Its `manifest.toml` runs `./kotodama-emoji`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/emoji/`.
+
+### Text tools
+
+`kotodama-text-tools` (`crates/kotodama-text-tools`, Extension name `text-tools`) works on text: what the user highlighted, a row of the kind `text`, or what is typed in its app. It has no settings, keeps nothing and touches no network.
+
+Highlight text in any window and open the menu: when the text is one of these shapes, a Reading of it is among the first rows. Enter copies the result and "Paste Result" pastes it over the highlight.
+
+| Highlighted | First row | Sort | Its other Action |
+| --- | --- | --- | --- |
+| `{"a":[1,2]}`, a JSON object or array | the JSON pretty-printed; minified when it is pretty already, or too long pretty | `json` | "Copy Minified", when it is in neither style |
+| `#ff8800`, `rgb(255 136 0 / 50%)`, `hsl(32, 100%, 50%)` | the colour in the other notation: `rgb()` for a hex code, else hex | `colour` | "Copy as HSL", or "Copy as RGB" for an `hsl()` |
+| `aGVsbG8gd29ybGQ=`, Base64 of text, either alphabet | `hello world` | `base64` | |
+| `caf%C3%A9`, percent-encoded text | `café` | `percent` | |
+
+Only text that can be one of these is sent to it: its patterns take a JSON object or array, a colour code (but `#` and three or four digits, an issue's number), Base64 of eight characters or more with a digit or a symbol among them, and a `%` escape. No ordinary word or sentence matches. Base64 and escapes read only when they decode to UTF-8 text with no control character but a line break or a tab, so a word that happens to be Base64's letters isn't taken for it.
+
+The row for the highlighted text itself offers the transforms and the counts in its Action panel, on any Item of the kind `text`: "Copy in Uppercase", "Copy in Lowercase", "Copy in Title Case", "Copy Trimmed", "Copy with Lines Sorted" and "Count Characters, Words and Lines". Enter on that row stays what `[selected_text] primary_action` runs, the web search unless set otherwise; typing `upper`, `lower`, `title`, `trim`, `sort` or `count` finds the row with that Action on Enter. Title case capitalises each Unicode word and lowers the rest; sorting ignores case and keeps the lines' CR LF or LF. The counts show in a list View, characters as grapheme clusters (`é` written with a combining accent is one), words as Unicode words, and lines; Enter on one copies its number.
+
+Its app, `text`, gives all of these for what is typed or pasted after its word: the shapes the text reads as, then its uppercase, lowercase and title case, trimmed when there is whitespace around it, its lines sorted when it has more than one, and its counts. The search asks it nothing (`in_search = false`).
+
+Each Result carries the text its Actions work on, and works out the form an Action copies when it runs, so the Extension holds nothing between messages. It reads at most 64 kB, the Selected text's limit; a pretty-printed result is at most 128 kB, and a longer one isn't offered.
+
+Its `manifest.toml` runs `./kotodama-text-tools`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/text-tools/`.
 
 ### Web search
 

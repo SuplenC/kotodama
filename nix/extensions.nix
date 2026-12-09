@@ -9,6 +9,7 @@
   calculator = true;
   clipboard = true;
   emoji = true;
+  text-tools = true;
   web-search = true;
   ai = false;
   folders = false;

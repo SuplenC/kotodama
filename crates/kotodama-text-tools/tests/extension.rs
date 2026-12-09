@@ -32,7 +32,10 @@ fn manifest() -> Manifest {
 /// The Manifest's Selected text patterns, compiled as the Daemon compiles them.
 fn patterns() -> Vec<Regex> {
     let manifest = manifest();
-    let patterns = &manifest.selected_text.expect("the Manifest asks for the Selected text").patterns;
+    let patterns = &manifest
+        .selected_text
+        .expect("the Manifest asks for the Selected text")
+        .patterns;
     patterns
         .iter()
         .map(|pattern| Regex::new(pattern).expect("the pattern compiles"))

@@ -157,6 +157,7 @@ let
         };
         ai.url = "http://localhost:11434/v1/messages";
         system.inSearch = false;
+        text-tools.word = "tt";
         # `prefix`, the old name of `word`, is still read.
         hyprland.prefix = "hypr";
       };
@@ -294,7 +295,7 @@ pkgs.runCommand "kotodama-home-manager-options-test"
     extensions = everything["extensions"]
     expect("extensions", sorted(extensions), [
         "ai", "apps", "calculator", "clipboard", "emoji", "folders", "give_up_after", "hyprland",
-        "retry_max_seconds", "system", "web-search",
+        "retry_max_seconds", "system", "text-tools", "web-search",
     ])
     expect("restart", (extensions["retry_max_seconds"], extensions["give_up_after"]), (10, 5))
     expect("ai", extensions["ai"], {"url": "http://localhost:11434/v1/messages"})
@@ -331,6 +332,7 @@ pkgs.runCommand "kotodama-home-manager-options-test"
     })
     expect("system", extensions["system"], {"in_search": False})
     expect("hyprland", extensions["hyprland"], {"word": "hypr"})
+    expect("text-tools", extensions["text-tools"], {"word": "tt"})
     expect("web-search", extensions["web-search"], {
         "engines": [{"name": "Kagi", "url": "https://kagi.com/search?q={query}"}],
         "translate": "https://www.deepl.com/translator#auto/{language}/{query}",

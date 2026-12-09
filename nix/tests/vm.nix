@@ -82,8 +82,8 @@ pkgs.testers.runNixOSTest {
         enable = true;
         # No compositor runs here, so no menu either: `kotodama toggle` says so.
         frontEnd.enable = false;
-        # Off by default, unlike apps, calculator, clipboard, emoji and
-        # web-search. hyprland, system and ai stay off.
+        # Off by default, unlike apps, calculator, clipboard, emoji, text-tools
+        # and web-search. hyprland, system and ai stay off.
         extensions.folders.enable = true;
         settings.quicklinks.nap = {
           title = "Nap";
@@ -205,7 +205,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a Bundled extension left off is neither installed nor started"):
         # Every Extension that is on has started by now: each answered above.
         extensions = user("ls ~/.nix-profile/share/kotodama/extensions").split()
-        assert extensions == ["apps", "calculator", "clipboard", "emoji", "folders", "web-search"], extensions
+        assert extensions == ["apps", "calculator", "clipboard", "emoji", "folders", "text-tools", "web-search"], extensions
         for name in ["hyprland", "system", "ai"]:
             machine.fail(pgrep(f"kotodama-{name}"))
 

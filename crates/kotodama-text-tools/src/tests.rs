@@ -74,13 +74,21 @@ fn json_in_neither_style_offers_both() {
 
 #[test]
 fn json_too_long_to_pretty_print_reads_as_minified() {
-    let text = format!("{} {} {}", "[".repeat(100), vec!["0"; 15_000].join(", "), "]".repeat(100));
+    let text = format!(
+        "{} {} {}",
+        "[".repeat(100),
+        vec!["0"; 15_000].join(", "),
+        "]".repeat(100)
+    );
     assert!(text.len() <= MAX_INPUT);
 
     let json = reading(&text);
 
     assert_eq!(action_ids(&json.item), ["copy-minified", "paste-minified"]);
-    assert_eq!(copied("copy-minified", payload(&json.item)).len(), text.len() - 14_999 - 2);
+    assert_eq!(
+        copied("copy-minified", payload(&json.item)).len(),
+        text.len() - 14_999 - 2
+    );
     assert_eq!(run("copy-pretty", &json.item.kind), Err(RunError::TooLong));
 }
 
@@ -168,7 +176,11 @@ fn every_reading_is_one_the_daemon_takes_and_holds_nothing_of_the_text_in_its_id
             assert!(matches!(item.kind, ItemKind::Text { .. }));
             assert!(payload(item).len() <= MAX_INPUT);
             assert!(item.id.starts_with("selected:"), "{}", item.id);
-            assert!(!item.id.contains("secret") && !item.id.contains(text.trim()), "{}", item.id);
+            assert!(
+                !item.id.contains("secret") && !item.id.contains(text.trim()),
+                "{}",
+                item.id
+            );
             assert!(!item.keywords.is_empty());
             assert_eq!(item.actions[0].title, "Copy Result");
             assert_eq!(item.actions[1].title, "Paste Result");
@@ -252,7 +264,10 @@ fn an_action_fails_without_a_word_of_the_text() {
         (run("upper", &other), RunError::NotText),
         (run("copy-pretty", &text("secret words")), RunError::NotJson),
         (run("copy-hex", &text("secret words")), RunError::NotColour),
-        (run("frobnicate", &text("secret words")), RunError::NoAction("frobnicate".into())),
+        (
+            run("frobnicate", &text("secret words")),
+            RunError::NoAction("frobnicate".into()),
+        ),
         (run("upper", &text(&long)), RunError::TooLong),
     ];
 

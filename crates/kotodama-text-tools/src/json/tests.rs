@@ -38,9 +38,26 @@ break"}"#,
 }
 
 #[test]
-fn deeper_than_serde_json_goes_doesnt_parse() {
-    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
-    assert!(parse(&deep).is_none());
+fn json_of_any_depth_parses_and_its_pretty_form_stops_at_the_limit() {
+    let deep = format!("{}1,2{}", "[".repeat(30_000), "]".repeat(30_000));
+    let json = parse(&deep).unwrap();
+
+    assert!(json.has_structure());
+    assert!(!json.is(Style::Pretty));
+    assert!(json.is(Style::Minified));
+    assert!(!json.fits(Style::Pretty, 128 * 1024));
+    assert!(json.format(Style::Pretty, 128 * 1024).is_none());
+    assert_eq!(json.head(Style::Pretty, 11), "[\n  [\n    [");
+}
+
+#[test]
+fn a_text_fits_a_limit_when_its_result_takes_no_more() {
+    let json = parse(r#"{"a":1}"#).unwrap();
+
+    assert!(json.fits(Style::Pretty, 12));
+    assert!(!json.fits(Style::Pretty, 11));
+    assert!(json.fits(Style::Minified, 7));
+    assert!(!json.fits(Style::Minified, 6));
 }
 
 #[test]
@@ -62,13 +79,10 @@ fn keys_keep_their_order_and_duplicates() {
 fn strings_are_copied_as_they_are() {
     let text = r#"{"k" : "a, b: {c} [d] \"e\" \\ é ","zażółć":"gęślą"}"#;
 
-    assert_eq!(
-        minified(text),
-        r#"{"k":"a, b: {c} [d] \"e\" \\ é ","zażółć":"gęślą"}"#
-    );
+    assert_eq!(minified(text), r#"{"k":"a, b: {c} [d] \"e\" \\ é ","zażółć":"gęślą"}"#);
     assert_eq!(
         pretty(text),
-        "{\n  \"k\": \"a, b: {c} [d] \\\"e\\\" \\\\ \\u00e9 \",\n  \"zażółć\": \"gęślą\"\n}"
+        "{\n  \"k\": \"a, b: {c} [d] \\\"e\\\" \\\\ é \",\n  \"zażółć\": \"gęślą\"\n}"
     );
 }
 
@@ -78,11 +92,15 @@ fn numbers_are_copied_as_they_are() {
         minified("[ 1.0e10, 12345678901234567890, -0.5, 1E-7 ]"),
         "[1.0e10,12345678901234567890,-0.5,1E-7]"
     );
+    assert_eq!(minified("[ \"\\u00e9\\n\" ]"), "[\"\\u00e9\\n\"]");
 }
 
 #[test]
 fn every_kind_of_whitespace_goes_when_minified() {
-    assert_eq!(minified("{\r\n\t\"a\" :\r\n [ true ,false, null ]\r\n}"), r#"{"a":[true,false,null]}"#);
+    assert_eq!(
+        minified("{\r\n\t\"a\" :\r\n [ true ,false, null ]\r\n}"),
+        r#"{"a":[true,false,null]}"#
+    );
 }
 
 #[test]

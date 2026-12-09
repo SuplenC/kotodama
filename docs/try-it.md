@@ -73,8 +73,8 @@ Add the flake and its home-manager module:
     # Optional: the look, by KotodamaMenu's property names. Unset, its defaults.
     # frontEnd.look = { background = "#1d2021"; accent = "#d79921"; fontFamily = "Inter"; };
 
-    # Apps, calculator, clipboard, emoji and web search are on unless turned
-    # off; the Hyprland and System checks below need these two.
+    # Apps, calculator, clipboard, emoji, text tools and web search are on
+    # unless turned off; the Hyprland and System checks below need these two.
     extensions.hyprland.enable = true;
     extensions.system.enable = true;
     # Optional: something to find besides apps.
@@ -258,6 +258,13 @@ Some need extras: the shell example Extension for the Views checks (link `exampl
 - [ ] Copy.
 - [ ] The frankfurter currency fetch.
 - [ ] Time zones.
+
+### Text tools
+
+- [ ] Highlight `{"a":[1,2]}` in a browser and open the menu: the pretty-printed JSON is the first row in the first frame, and Enter copies it.
+- [ ] "Paste Result" on `#ff8800` highlighted in a text field replaces it with `rgb(255, 136, 0)`.
+- [ ] A word selected with a double click shows no Reading, only the row for the text.
+- [ ] `count` with text highlighted, then Enter: the counts View; Enter on a count copies its number.
 
 ### Folders
 

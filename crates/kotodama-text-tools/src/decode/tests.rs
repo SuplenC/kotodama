@@ -5,7 +5,10 @@ fn base64_decodes_to_its_text() {
     assert_eq!(base64("aGVsbG8gd29ybGQ=").as_deref(), Some("hello world"));
     assert_eq!(base64("SGVsbG8gV29ybGQh").as_deref(), Some("Hello World!"));
     assert_eq!(base64("emHFvMOzxYLEhyBnxJnFm2zEhQ==").as_deref(), Some("zażółć gęślą"));
-    assert_eq!(base64("bGluZSBvbmUKbGluZSB0d28=").as_deref(), Some("line one\nline two"));
+    assert_eq!(
+        base64("bGluZSBvbmUKbGluZSB0d28=").as_deref(),
+        Some("line one\nline two")
+    );
 }
 
 #[test]

@@ -127,6 +127,21 @@ character into the window the menu was opened from; Ctrl+K offers "Copy" and a
 "Type" Action for each skin tone. Open FeatherPad, then the menu, and pick one
 to see it typed.
 
+## Text tools
+
+Highlight text in foot or FeatherPad, then open the menu: when it is JSON, a
+colour code, Base64 or percent-encoded, the first row reads it. Try
+`{"a":[1,2]}` (pretty-printed), `#ff8800` (`rgb(255, 136, 0)`),
+`aGVsbG8gd29ybGQ=` (`hello world`) or `caf%C3%A9` (`café`). Enter copies the
+result; Ctrl+K offers "Paste Result", which replaces the highlight, and the
+other notation or style. The row for the text itself has the transforms in
+Ctrl+K, and typing `upper`, `lower`, `title`, `trim`, `sort` or `count` makes
+one its Enter.
+
+With nothing highlighted, the Text Tools app (`text`, then Tab) does the same
+for what is typed or pasted in it: `Hello World` gives its uppercase,
+lowercase, title case and counts.
+
 ## Clipboard history
 
 Ctrl+Shift+H, or "Clipboard History" in the Clipboard app (`clipboard`, then

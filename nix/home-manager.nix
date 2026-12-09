@@ -185,6 +185,7 @@ let
           }
           // appSettings ext.web-search
         );
+        text-tools = set (appSettings ext.text-tools);
         system = set (appSettings ext.system);
         hyprland = set (appSettings ext.hyprland);
       };
@@ -636,6 +637,7 @@ in
     extensions.web-search.word = webSearch.word;
     extensions.web-search.inSearch = webSearch.inSearch;
     extensions.web-search.boost = webSearch.boost;
+    extensions.text-tools = app "`text`" "false";
     extensions.system = app "`system`" "true";
     extensions.hyprland = app "`hyprland`" "true, but for the binds, which only its app shows";
 
