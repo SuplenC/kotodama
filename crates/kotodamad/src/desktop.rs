@@ -286,8 +286,6 @@ mod linux {
     use std::os::fd::AsFd;
     use std::os::fd::OwnedFd;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::sync::mpsc::Receiver;
     use std::sync::mpsc::Sender;
@@ -345,7 +343,8 @@ mod linux {
 
     /// The handle the Daemon holds: requests go down a channel, and a byte
     /// down a pipe wakes the thread, which also waits on the Wayland socket.
-    /// Dropping it closes the pipe, which ends the thread.
+    /// Dropping it closes the pipe, which ends the thread, and with it the
+    /// thread that waits for the compositor.
     #[derive(Debug)]
     pub struct Worker {
         requests: Sender<Request>,
@@ -379,16 +378,16 @@ mod linux {
     /// A thread of its own that waits for the compositor and connects to
     /// it, while the primary selection is watched with no connection. The
     /// client is set up on the desktop thread, so a change is never noted
-    /// before the desktop thread can read it. Given up, it hands back no
-    /// connection, and ends at its next try; dropping it gives it up.
+    /// before the desktop thread can read it. Dropping it gives it up: the
+    /// thread ends at once, and hands back no connection.
     struct Waiting {
         /// Closes, so polls readable, once the waiting thread has ended,
         /// connected or not.
         ended: OwnedFd,
         /// The connection it made, once it has.
         conn: Receiver<Connection>,
-        /// Set while it is given up, which it reads at each try.
-        given_up: Arc<AtomicBool>,
+        /// Closed as it is dropped, which wakes the thread wherever it waits.
+        _stop: OwnedFd,
     }
 
     /// The least a wait waits after a connection that couldn't be used,
@@ -406,12 +405,6 @@ mod linux {
             return Duration::ZERO;
         }
         RETRY_MIN.saturating_mul(1 << (unusable - 1).min(16)).min(RETRY_MAX)
-    }
-
-    impl Drop for Waiting {
-        fn drop(&mut self) {
-            self.given_up.store(true, Ordering::Relaxed);
-        }
     }
 
     /// The thread's own state.
@@ -489,31 +482,36 @@ mod linux {
             if self.watching.is_none() || self.client.is_some() || self.waiting.is_some() {
                 return;
             }
-            let (ended, end) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
-                Ok(pipe) => pipe,
+            let pipes = rustix::pipe::pipe_with(PipeFlags::CLOEXEC)
+                .and_then(|ended| Ok((ended, rustix::pipe::pipe_with(PipeFlags::CLOEXEC)?)));
+            let ((ended, end), (stopped, stop)) = match pipes {
+                Ok(pipes) => pipes,
                 Err(err) => {
                     log::error!("can't wait for the compositor: {err}");
                     return;
                 }
             };
             let (connected, conn) = mpsc::sync_channel(1);
-            let given_up = Arc::new(AtomicBool::new(false));
-            let gave_up = Arc::clone(&given_up);
             let display = self.display.clone();
             let delay = retry_after(self.unusable);
             spawn("wayland-wait".into(), move || {
                 // Closed as the thread ends, which tells the desktop thread.
                 let _end = end;
-                thread::sleep(delay);
-                let conn = display.wait(
-                    |conn| Ok((!gave_up.load(Ordering::Relaxed)).then_some(conn)),
-                    |err| log::info!("waiting for the compositor: {err}"),
-                );
+                if stopped_within(&stopped, delay) {
+                    return;
+                }
+                let conn = display.wait_until(stopped.as_fd(), Ok, |err| {
+                    log::info!("waiting for the compositor: {err}");
+                });
                 if let Some(conn) = conn {
                     let _ = connected.send(conn);
                 }
             });
-            self.waiting = Some(Waiting { ended, conn, given_up });
+            self.waiting = Some(Waiting {
+                ended,
+                conn,
+                _stop: stop,
+            });
         }
 
         /// Sets up the client on the connection the wait for the compositor
@@ -572,9 +570,9 @@ mod linux {
                     }
                 }
                 Request::Watch(changes) => {
-                    // While nothing is watched, a wait connects nothing more.
-                    if let Some(waiting) = &self.waiting {
-                        waiting.given_up.store(changes.is_none(), Ordering::Relaxed);
+                    // While nothing is watched, nothing waits to connect.
+                    if changes.is_none() {
+                        self.waiting = None;
                     }
                     self.watching.clone_from(&changes);
                     if let Some(client) = &mut self.client {
@@ -585,6 +583,30 @@ mod linux {
                     self.take_waited();
                     let text = self.client.as_mut().and_then(|client| client.read(deadline));
                     let _ = self.events.send(Event::SelectedText { id, text });
+                }
+            }
+        }
+    }
+
+    /// Waits `delay`, or less if `stop` fires first: whether it did. A poll
+    /// that fails sleeps out the delay, so the wait it holds back still
+    /// starts after it.
+    fn stopped_within(stop: &OwnedFd, delay: Duration) -> bool {
+        let until = Instant::now() + delay;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok(timeout) = Timespec::try_from(left) else {
+                thread::sleep(left);
+                return false;
+            };
+            let mut fds = [PollFd::new(stop, PollFlags::IN)];
+            match rustix::event::poll(&mut fds, Some(&timeout)) {
+                Ok(0) => return false,
+                Ok(_) => return true,
+                Err(Errno::INTR) => {}
+                Err(_) => {
+                    thread::sleep(left);
+                    return false;
                 }
             }
         }
