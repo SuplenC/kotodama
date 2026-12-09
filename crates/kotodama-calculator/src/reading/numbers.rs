@@ -10,9 +10,11 @@
 //! - What is not a list though it is numbers alone, as it identifies something rather than adds up:
 //!   - a phone number, whose first number carries a `+` and the others no sign: `+48 123 456 789`;
 //!   - a number written with a leading zero, a code and not an amount: `022 123 45 67`;
-//!   - on one line, unsigned whole numbers laid out as a card or account number is: at least four
-//!     of four digits with only the first and the last perhaps shorter, as `4111 1111 1111 1111`;
-//!     or four, six and five or four, as `3782 822463 10005`.
+//!   - unsigned whole numbers separated by ASCII spaces alone, laid out as a card or account number
+//!     is: at least four of four digits with only the first and the last perhaps shorter, as `4111
+//!     1111 1111 1111`; or four, six and five or four, as `3782 822463 10005`. A card or account
+//!     number is written with spaces, so the same numbers in a column or a tab-separated
+//!     spreadsheet row are amounts.
 //! - Adding them in decimal, so `0.1 0.2` is `0.3`, and writing the results.
 //!
 //! # Not here
@@ -131,7 +133,7 @@ pub fn read(text: &str, separator: DecimalSeparator) -> Option<List> {
     }
     let mut list = list.filter(|list| list.count >= 2)?;
     let one_line = !text.trim().contains(['\n', '\r']);
-    if (first_plus && !others_signed) || (one_line && card_like(text)) {
+    if (first_plus && !others_signed) || card_like(text) {
         return None;
     }
     list.written_as_sum &= !commas && one_line;
@@ -146,10 +148,18 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
-/// Whether the words of `text` are unsigned whole numbers laid out as a card
-/// or account number is: at least [`CARD_GROUPS`] of four digits, with only
-/// the first and the last perhaps shorter; or four, six and five or four.
+/// Whether the words of `text` are unsigned whole numbers separated by ASCII
+/// spaces alone, laid out as a card or account number is: at least
+/// [`CARD_GROUPS`] of four digits, with only the first and the last perhaps
+/// shorter; or four, six and five or four.
 fn card_like(text: &str) -> bool {
+    let spaced = text
+        .trim()
+        .chars()
+        .all(|c| c == ' ' || !c.is_whitespace() || GROUPING_SPACES.contains(&c));
+    if !spaced {
+        return false;
+    }
     let mut lengths = Vec::new();
     for word in words(text) {
         if !word.bytes().all(|byte| byte.is_ascii_digit()) {
