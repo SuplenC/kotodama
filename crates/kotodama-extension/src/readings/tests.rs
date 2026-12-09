@@ -1,5 +1,8 @@
+use std::io;
 use std::sync::Arc;
+use std::sync::Condvar;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -12,41 +15,69 @@ fn text(text: &str) -> Clipboard {
     Clipboard::Text(text.into())
 }
 
-/// A clock the test moves on by hand, which counts how often it is read.
-#[derive(Clone)]
-struct Clock(Arc<Mutex<(Instant, usize)>>);
+/// A clock the test moves on by hand, with an alarm that rings as the clock
+/// passes it, as a timer on `CLOCK_BOOTTIME` rings on resume.
+#[derive(Clone, Default)]
+struct Driven(Arc<(Mutex<Time>, Condvar)>);
 
-impl Clock {
-    fn new() -> Self {
-        Clock(Arc::new(Mutex::new((Instant::now(), 0))))
-    }
+#[derive(Default)]
+struct Time {
+    now: Duration,
+    alarm: Option<Duration>,
+    sleeping: bool,
+}
 
+impl Driven {
     fn advance(&self, by: Duration) {
-        self.0.lock().unwrap().0 += by;
+        self.time().now += by;
+        self.0.1.notify_all();
     }
 
     fn kept(&self) -> Kept {
-        let clock = self.clone();
-        Kept::with_clock(move || {
-            let mut read = clock.0.lock().unwrap();
-            read.1 += 1;
-            read.0
-        })
+        Kept::with_clock(self.clone())
     }
 
-    /// Returns once `kept`'s forgetting thread has read the clock and sleeps
-    /// until the Outcomes are due.
-    fn wait_for_the_forgetting_thread(&self, kept: &Kept) {
-        let waited = Instant::now();
-        // `Kept::result` reads it twice, the forgetting thread once.
-        while self.0.lock().unwrap().1 < 3 {
-            assert!(
-                waited.elapsed() < Duration::from_secs(10),
-                "the forgetting thread never read the clock"
-            );
-            thread::sleep(Duration::from_millis(1));
+    /// Returns once the forgetting thread sleeps on the alarm.
+    fn wait_for_the_forgetting_thread(&self) {
+        let mut time = self.time();
+        while !time.sleeping {
+            let (woken, timeout) = self.0.1.wait_timeout(time, Duration::from_secs(10)).unwrap();
+            assert!(!timeout.timed_out(), "the forgetting thread never slept");
+            time = woken;
         }
-        drop(kept.shared.lock());
+    }
+
+    fn time(&self) -> MutexGuard<'_, Time> {
+        self.0.0.lock().unwrap()
+    }
+}
+
+impl clock::Clock for Driven {
+    fn now(&self) -> Duration {
+        self.time().now
+    }
+
+    fn alarm(&self) -> io::Result<Box<dyn Alarm>> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl Alarm for Driven {
+    fn set(&self, at: Option<Duration>) {
+        self.time().alarm = at;
+        self.0.1.notify_all();
+    }
+
+    fn sleep(&self) -> io::Result<()> {
+        let mut time = self.time();
+        time.sleeping = true;
+        self.0.1.notify_all();
+        while time.alarm.is_none_or(|at| time.now < at) {
+            time = self.0.1.wait(time).unwrap();
+        }
+        time.alarm = None;
+        time.sleeping = false;
+        Ok(())
     }
 }
 
@@ -100,7 +131,7 @@ fn forgetting_drops_the_outcomes_of_the_opening_before() {
 
 #[test]
 fn an_outcome_is_held_for_ten_minutes_after_the_answer_and_no_longer() {
-    let clock = Clock::new();
+    let clock = Driven::default();
     let mut kept = clock.kept();
     kept.result("maths-6", "87");
     clock.advance(HOLD.saturating_sub(Duration::from_millis(1)));
@@ -116,13 +147,11 @@ fn an_outcome_is_held_for_ten_minutes_after_the_answer_and_no_longer() {
 
 #[test]
 fn outcomes_held_ten_minutes_with_no_action_are_gone_from_memory() {
-    let clock = Clock::new();
+    let clock = Driven::default();
     let mut kept = clock.kept();
     kept.result("maths-6", "87");
 
     clock.advance(HOLD);
-    drop(kept.shared.lock());
-    kept.shared.changed.notify_all();
 
     let waited = Instant::now();
     while kept.held() > 0 {
@@ -133,10 +162,10 @@ fn outcomes_held_ten_minutes_with_no_action_are_gone_from_memory() {
 
 #[test]
 fn outcomes_are_gone_from_memory_when_the_clock_jumps_past_the_bound_while_the_forgetting_thread_sleeps() {
-    let clock = Clock::new();
+    let clock = Driven::default();
     let mut kept = clock.kept();
     kept.result("maths-6", "87");
-    clock.wait_for_the_forgetting_thread(&kept);
+    clock.wait_for_the_forgetting_thread();
 
     clock.advance(HOLD);
 
@@ -149,7 +178,7 @@ fn outcomes_are_gone_from_memory_when_the_clock_jumps_past_the_bound_while_the_f
 
 #[test]
 fn outcomes_kept_after_the_bound_are_held_for_ten_minutes_of_their_own() {
-    let clock = Clock::new();
+    let clock = Driven::default();
     let mut kept = clock.kept();
     kept.result("maths-6", "87");
     clock.advance(HOLD);

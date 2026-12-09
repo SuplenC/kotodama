@@ -5,7 +5,8 @@
 //! the text once it has answered, so an Action that runs on a Reading later
 //! can't work its result out again. [`Kept`] holds what each Action does,
 //! the result alone, until one runs, the next opening replaces it, or
-//! [`HOLD`] passes, whichever comes first.
+//! [`HOLD`] passes, whichever comes first. [`HOLD`] is real time, suspend
+//! included.
 //!
 //! # Owns
 //!
@@ -16,27 +17,33 @@
 //! # Not here
 //!
 //! - Reading the text, and the Readings themselves: each Extension.
+//! - The clock [`HOLD`] is measured on, and the alarm that wakes the forgetting thread: `clock`.
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 
 use kotodama_protocol::Action;
 use kotodama_protocol::Clipboard;
 use kotodama_protocol::Outcome;
 
 use crate::STACK_SIZE;
+use crate::readings::clock::Alarm;
+use crate::readings::clock::Boottime;
+use crate::readings::clock::Clock;
+
+mod clock;
 
 /// The longest a Reading's results are held after the answer. The Extension
 /// is not told when the menu hides, and a result copied from a Reading is
 /// worked out from the text, so it must not linger in memory while the menu
 /// sits closed: ten minutes is longer than anyone looks at an open menu
-/// before acting on it.
+/// before acting on it. The minutes are real time, suspend included, so a
+/// machine resumed past them holds nothing.
 pub const HOLD: Duration = Duration::from_mins(10);
 
 /// The primary Action of a Reading: copies its result, and the menu closes.
@@ -69,11 +76,13 @@ pub struct Kept {
 /// What [`Kept`] shares with its forgetting thread.
 struct Shared {
     held: Mutex<Held>,
-    /// Wakes the forgetting thread when the deadline is set or [`Kept`] is
-    /// dropped.
-    changed: Condvar,
-    /// Tells the time: [`Instant::now`], or a test's clock.
-    clock: Box<dyn Fn() -> Instant + Send + Sync>,
+    /// Tells the time: [`Boottime`], or a test's clock.
+    clock: Box<dyn Clock>,
+    /// Wakes the forgetting thread when the Outcomes are due, when the
+    /// deadline is set, and when [`Kept`] is dropped. Made once, as the
+    /// thread first starts. It is set only while `held` is locked, so the
+    /// thread never misses a change between reading `held` and sleeping.
+    alarm: OnceLock<Box<dyn Alarm>>,
 }
 
 #[derive(Default)]
@@ -81,16 +90,16 @@ struct Held {
     /// Each Reading's id, an Action's id, and what it does. A handful per
     /// opening, so a scan beats a map.
     outcomes: Vec<(String, String, Outcome)>,
-    /// When the Outcomes are forgotten: [`HOLD`] after the first was kept.
-    /// `None` while none are.
-    until: Option<Instant>,
+    /// When the Outcomes are forgotten, on [`Shared::clock`]: [`HOLD`] after
+    /// the first was kept. `None` while none are.
+    until: Option<Duration>,
     /// Whether [`Kept`] is dropped, which ends the forgetting thread.
     closed: bool,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Kept::with_clock(Instant::now)
+        Kept::with_clock(Boottime::default())
     }
 }
 
@@ -99,7 +108,7 @@ impl Drop for Kept {
         let mut held = self.shared.lock();
         held.forget();
         held.closed = true;
-        self.shared.changed.notify_all();
+        self.shared.ring(Some(Duration::ZERO));
     }
 }
 
@@ -111,12 +120,12 @@ impl fmt::Debug for Kept {
 
 impl Kept {
     /// Keeps Outcomes as of `clock`'s time.
-    fn with_clock(clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
+    fn with_clock(clock: impl Clock + 'static) -> Self {
         Kept {
             shared: Arc::new(Shared {
                 held: Mutex::new(Held::default()),
-                changed: Condvar::new(),
                 clock: Box::new(clock),
+                alarm: OnceLock::new(),
             }),
             forgetting: false,
         }
@@ -140,12 +149,12 @@ impl Kept {
     /// Keeps `outcome` as what `action` does on the Reading `reading`, for
     /// [`HOLD`] at most after the first Outcome kept since none were.
     pub fn keep(&mut self, reading: impl Into<String>, action: impl Into<String>, outcome: Outcome) {
-        let now = (self.shared.clock)();
+        let now = self.shared.clock.now();
         let mut held = self.shared.lock();
         held.forget_if_due(now);
         if held.until.is_none() {
-            held.until = Some(now + HOLD);
-            self.shared.changed.notify_all();
+            held.until = Some(now.saturating_add(HOLD));
+            self.shared.ring(held.until);
         }
         held.outcomes.push((reading.into(), action.into(), outcome));
         drop(held);
@@ -157,7 +166,7 @@ impl Kept {
     /// was found or not: once an Action runs on a Reading, the Daemon offers
     /// that Selected text no more.
     pub fn take(&mut self, reading: &str, action: &str) -> Option<Outcome> {
-        let now = (self.shared.clock)();
+        let now = self.shared.clock.now();
         let mut held = self.shared.lock();
         held.forget_if_due(now);
         let at = held
@@ -181,6 +190,15 @@ impl Kept {
         if self.forgetting {
             return;
         }
+        if self.shared.alarm.get().is_none() {
+            match self.shared.clock.alarm() {
+                Ok(alarm) => _ = self.shared.alarm.set(alarm),
+                Err(err) => {
+                    crate::log!("couldn't make the alarm that forgets kept Outcomes: {err}");
+                    return;
+                }
+            }
+        }
         let shared = Arc::clone(&self.shared);
         let spawned = thread::Builder::new()
             .name("kept".into())
@@ -198,24 +216,30 @@ impl Shared {
         self.held.lock().expect("kept outcomes mutex poisoned")
     }
 
+    /// Sets the alarm to `at`, if the forgetting thread runs. Call it with
+    /// `held` locked.
+    fn ring(&self, at: Option<Duration>) {
+        if let Some(alarm) = self.alarm.get() {
+            alarm.set(at);
+        }
+    }
+
     /// Forgets the Outcomes each time [`HOLD`] passes after they were kept,
     /// until [`Kept`] is dropped.
     fn forget_when_due(&self) {
+        let Some(alarm) = self.alarm.get() else {
+            return;
+        };
         let mut held = self.lock();
         while !held.closed {
-            let Some(until) = held.until else {
-                held = self.changed.wait(held).expect("kept outcomes mutex poisoned");
-                continue;
-            };
-            let now = (self.clock)();
-            if held.forget_if_due(now) {
-                continue;
+            held.forget_if_due(self.clock.now());
+            alarm.set(held.until);
+            drop(held);
+            if let Err(err) = alarm.sleep() {
+                crate::log!("couldn't wait to forget kept Outcomes: {err}");
+                return;
             }
-            held = self
-                .changed
-                .wait_timeout(held, until.saturating_duration_since(now))
-                .expect("kept outcomes mutex poisoned")
-                .0;
+            held = self.lock();
         }
     }
 }
@@ -226,14 +250,11 @@ impl Held {
         self.until = None;
     }
 
-    /// Forgets the Outcomes if they have been held [`HOLD`] by `now`, and
-    /// says whether it did.
-    fn forget_if_due(&mut self, now: Instant) -> bool {
-        let due = self.until.is_some_and(|until| now >= until);
-        if due {
+    /// Forgets the Outcomes if they have been held [`HOLD`] by `now`.
+    fn forget_if_due(&mut self, now: Duration) {
+        if self.until.is_some_and(|until| now >= until) {
             self.forget();
         }
-        due
     }
 }
 
