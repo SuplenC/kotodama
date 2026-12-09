@@ -93,6 +93,35 @@ fn json_too_long_to_pretty_print_reads_as_minified() {
 }
 
 #[test]
+fn the_longest_minified_flat_json_reads_as_pretty_printed() {
+    let array = format!("[{}]", vec!["0"; MAX_INPUT / 2 - 1].join(","));
+    assert!(array.len() <= MAX_INPUT);
+
+    let json = reading(&array);
+
+    assert_eq!(action_ids(&json.item), ["copy-pretty", "paste-pretty"]);
+    // Each `0,` takes a line of its own, indented: two and a half times the
+    // array.
+    assert_eq!(
+        copied("copy-pretty", payload(&json.item)).len(),
+        "[\n".len() + (MAX_INPUT / 2 - 1) * "  0,\n".len() - 1 + "]".len()
+    );
+}
+
+#[test]
+fn minified_json_whose_pretty_form_is_past_the_longest_result_has_no_reading() {
+    let text = format!(
+        "{}{}{}",
+        "[".repeat(1000),
+        vec!["0"; 20_000].join(","),
+        "]".repeat(1000)
+    );
+    assert!(text.len() <= MAX_INPUT);
+
+    assert!(readings(&text).is_empty());
+}
+
+#[test]
 fn a_colour_reads_in_the_other_notations() {
     let hex = reading("#ff8800");
     assert_eq!(hex.sort, "colour");
