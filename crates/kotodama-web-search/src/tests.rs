@@ -217,6 +217,25 @@ const PROSE: &[&str] = &[
     "line one\nexample.com",
 ];
 
+/// The Reading of `text`, with any path in it checked on this thread.
+fn reading(text: &str, home: Option<&Path>) -> Option<Reading> {
+    match read(text, home) {
+        Selected::Reading(reading) => Some(reading),
+        Selected::Path(path) => path.check(),
+        Selected::Nothing => None,
+    }
+}
+
+#[test]
+fn text_that_may_be_a_path_is_left_to_the_path_check_and_the_rest_is_read_at_once() {
+    assert!(matches!(read("example.com", None), Selected::Reading(_)));
+    assert!(matches!(read("me@example.com", None), Selected::Reading(_)));
+    assert!(matches!(read("/nonexistent/notes.md", None), Selected::Path(_)));
+    assert!(matches!(read("~/notes.md", Some(&home())), Selected::Path(_)));
+    assert!(matches!(read("~/notes.md", None), Selected::Nothing));
+    assert!(matches!(read("hello world", None), Selected::Nothing));
+}
+
 fn home() -> PathBuf {
     PathBuf::from("/nonexistent-home")
 }
