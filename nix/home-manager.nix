@@ -613,8 +613,8 @@ in
                 description = "What the engine is called.";
               };
               url = lib.mkOption {
-                type = lib.types.strMatching ".*[{]query[}].*";
-                description = "The URL template, with `{query}` where the query goes, percent-encoded.";
+                type = webPage;
+                description = "The URL template: it starts with `http://` or `https://`, and takes the query, percent-encoded, where `{query}` is.";
               };
             };
           }

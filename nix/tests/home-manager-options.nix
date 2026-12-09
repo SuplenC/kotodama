@@ -176,6 +176,22 @@ let
       .programs.kotodama.extensions.web-search.translate
     ).success;
 
+  # Whether a search engine's URL may be `template`.
+  enginePage =
+    template:
+    (builtins.tryEval
+      (builtins.head
+        (home {
+          extensions.web-search.engines = [
+            {
+              name = "Search";
+              url = template;
+            }
+          ];
+        }).programs.kotodama.extensions.web-search.engines
+      ).url
+    ).success;
+
   # Nothing set: no config file at all, so every default applies.
   nothing = (home { }).xdg.configFile;
 
@@ -222,6 +238,12 @@ assert !(translatePage "ftp://example.com/{query}");
 assert !(translatePage "--help={query}");
 # A page without the text in it.
 assert !(translatePage "https://example.com/");
+assert enginePage "https://example.com/?q={query}";
+assert enginePage "HTTP://localhost:8080/search?q={query}";
+assert !(enginePage "example.com/?q={query}");
+assert !(enginePage "ftp://example.com/{query}");
+assert !(enginePage "--help={query}");
+assert !(enginePage "https://example.com/");
 assert !(nothing ? "kotodama/home-manager.toml");
 assert !(noMenu ? kotodama-menu);
 assert !(ownQuickshellServices ? kotodama-menu);
