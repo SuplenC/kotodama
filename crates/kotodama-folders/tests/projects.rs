@@ -10,6 +10,10 @@ mod git;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use kotodama_folders::forge::Forge;
 use kotodama_folders::forge::Repository;
@@ -315,4 +319,37 @@ fn a_bare_repository_and_a_submodule_have_remotes_of_their_own() {
     assert_eq!(named(&found, "bare").remote, Some(on_github("me/bare")));
     assert_eq!(named(&found, "app").remote, Some(on_github("me/app")));
     assert_eq!(named(&found, "app>lib").remote, Some(on_github("them/lib")));
+}
+
+#[test]
+fn a_git_config_that_is_a_fifo_names_no_remote_and_holds_up_nothing() {
+    let (_dir, search) = search();
+    let app = search.join("app");
+    repo(&app);
+    let config = app.join(".git/config");
+    fs::remove_file(&config).unwrap();
+    assert!(Command::new("mkfifo").arg(&config).status().unwrap().success());
+
+    let (sender, found) = mpsc::channel();
+    let searched = search.clone();
+    thread::spawn(move || sender.send(find(&searched, 2)));
+    let Ok(found) = found.recv_timeout(Duration::from_secs(5)) else {
+        // A writer that comes and goes ends the read the search is stuck in.
+        drop(fs::OpenOptions::new().write(true).open(&config));
+        panic!("the search waited on the FIFO");
+    };
+
+    assert_eq!(named(&found, "app").remote, None);
+}
+
+#[test]
+fn a_git_config_too_big_for_one_names_no_remote() {
+    let (_dir, search) = search();
+    let app = search.join("app");
+    repo(&app);
+    let mut config = String::from("[remote \"origin\"]\n\turl = git@github.com:me/app.git\n");
+    config.push_str(&"# A comment to make the file big.\n".repeat(64 * 1024));
+    fs::write(app.join(".git/config"), config).unwrap();
+
+    assert_eq!(named(&find(&search, 2), "app").remote, None);
 }
