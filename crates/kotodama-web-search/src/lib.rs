@@ -422,14 +422,24 @@ impl std::fmt::Debug for Selected {
 /// once, or one path, absolute or in `home` after `~/`, left to [`PathCandidate::check`]. Each
 /// Reading opens on Enter; its subtitle is what opens.
 ///
+/// A link's title names the host it opens ([`link_host`]), so a user part before an `@` can't
+/// pass for it; a link whose host mixes scripts is read as nothing. Neither is text holding a
+/// bidi control character, which can turn around what a title shows.
+///
 /// Nothing here touches the disk or the network.
 pub fn read(text: &str, home: Option<&Path>) -> Selected {
     let text = text.trim();
+    if text.contains(is_bidi_control) {
+        return Selected::Nothing;
+    }
     if let Some(url) = address(text) {
+        let Some(host) = link_host(&url) else {
+            return Selected::Nothing;
+        };
         return Selected::Reading(read_as(
             &LINK,
             ItemKind::Url { url: url.clone() },
-            format!("Open {text}"),
+            format!("Open {host}"),
             url,
         ));
     }
@@ -446,6 +456,67 @@ pub fn read(text: &str, home: Option<&Path>) -> Selected {
         Some(candidate) => Selected::Path(candidate),
         None => Selected::Nothing,
     }
+}
+
+/// Whether `c` is one of Unicode's bidi controls (`Bidi_Control`), which reorder the text
+/// around them when it shows.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// The host and port `url`, an [`address`], opens, as a browser shows them: after any user part
+/// and its `@`, before the path, with ASCII letters lowercased. A host outside ASCII is shown as
+/// written. `None` when the host is missing or [mixes scripts](mixes_scripts).
+fn link_host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    // A browser ends the host of an `http` URL at a backslash, as at a slash.
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    if host.is_empty() || host.starts_with(':') || mixes_scripts(host) {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+/// The scripts a host's letters may look alike across.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Latin,
+    Greek,
+    Cyrillic,
+    /// Any other letter or digit outside ASCII.
+    Other,
+}
+
+/// The script of `c`, by its Unicode block, or `None` for an ASCII digit or sign, which any
+/// script's host may hold.
+fn script(c: char) -> Option<Script> {
+    match c {
+        'a'..='z'
+        | 'A'..='Z'
+        | '\u{00C0}'..='\u{024F}'
+        | '\u{1E00}'..='\u{1EFF}'
+        | '\u{2C60}'..='\u{2C7F}'
+        | '\u{A720}'..='\u{A7FF}'
+        | '\u{AB30}'..='\u{AB6F}' => Some(Script::Latin),
+        _ if c.is_ascii() => None,
+        '\u{0370}'..='\u{03FF}' | '\u{1F00}'..='\u{1FFF}' => Some(Script::Greek),
+        '\u{0400}'..='\u{052F}' | '\u{1C80}'..='\u{1C8F}' | '\u{2DE0}'..='\u{2DFF}' | '\u{A640}'..='\u{A69F}' => {
+            Some(Script::Cyrillic)
+        }
+        _ => Some(Script::Other),
+    }
+}
+
+/// Whether the letters of `host` come from more than one script, as `аррӏе.com`'s Cyrillic and
+/// Latin do: such a host may pass for another. Without an IDNA library to show it in punycode,
+/// as a browser's address bar does, a link to one gets no Reading.
+fn mixes_scripts(host: &str) -> bool {
+    let mut scripts = host.chars().filter_map(script);
+    let Some(first) = scripts.next() else {
+        return false;
+    };
+    scripts.any(|script| script != first)
 }
 
 pub(crate) fn read_as(sort: &Sort, kind: ItemKind, title: String, subtitle: String) -> Reading {
