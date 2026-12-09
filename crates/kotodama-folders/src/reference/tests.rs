@@ -58,6 +58,26 @@ fn owner_repo_number_of_a_project_on_another_forge_opens_there() {
 }
 
 #[test]
+fn owner_repo_number_on_several_forges_opens_on_github_then_gitlab_then_codeberg() {
+    let codeberg = Repository {
+        forge: Forge::Codeberg,
+        path: "o/r".to_owned(),
+    };
+    let on_three = [codeberg.clone(), gitlab("O/R"), github("o/R")];
+    let on_two = [codeberg.clone(), gitlab("o/r")];
+
+    for known in [on_three.to_vec(), on_three.iter().rev().cloned().collect()] {
+        let page = page_knowing("o/r#3", &known);
+
+        assert_eq!(page.forge, Forge::GitHub);
+        assert_eq!(page.url, "https://github.com/o/R/issues/3");
+    }
+    for known in [on_two.to_vec(), on_two.iter().rev().cloned().collect()] {
+        assert_eq!(page_knowing("o/r#3", &known).forge, Forge::GitLab);
+    }
+}
+
+#[test]
 fn a_path_of_more_than_two_parts_is_read_only_for_a_known_project() {
     is_none("g/unknown/app#4");
     is_none("a/b/c/d#1");
