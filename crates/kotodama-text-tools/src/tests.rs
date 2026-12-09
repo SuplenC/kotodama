@@ -112,6 +112,14 @@ fn a_colour_reads_in_the_other_notations() {
 }
 
 #[test]
+fn a_hex_code_of_digits_alone_reads_as_a_colour() {
+    let grey = reading("#333");
+
+    assert_eq!(grey.sort, "colour");
+    assert_eq!(grey.item.title, "rgb(51, 51, 51)");
+}
+
+#[test]
 fn base64_reads_as_its_text() {
     let decoded = reading("aGVsbG8gd29ybGQ=");
 
@@ -138,7 +146,7 @@ fn ordinary_text_has_no_reading() {
         "hello world",
         "Hello",
         "username",
-        "#123",
+        "#12345",
         "[citation needed]",
         "[1]",
         "{}",

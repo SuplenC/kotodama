@@ -25,10 +25,24 @@ fn what_isnt_a_hex_code_doesnt_read() {
 }
 
 #[test]
-fn three_or_four_digits_without_a_letter_are_an_issue_not_a_colour() {
-    assert!(parse("#123").is_none());
-    assert!(parse("#1234").is_none());
-    assert!(parse("#12a").is_some());
+fn a_hex_code_of_digits_alone_reads() {
+    assert_eq!(written("#333", Notation::Rgb), "rgb(51, 51, 51)");
+    assert_eq!(written("#000", Notation::Hex), "#000000");
+    assert_eq!(written("#1234", Notation::Rgb), "rgba(17, 34, 51, 0.267)");
+    assert_eq!(written("#12345678", Notation::Rgb), "rgba(18, 52, 86, 0.471)");
+}
+
+#[test]
+fn a_number_that_isnt_finite_reads_as_no_colour() {
+    for text in [
+        "hsl(1e400, 100%, 50%)",
+        "hsl(1e308turn, 100%, 50%)",
+        "hsl(0, 1e400%, 50%)",
+        "rgb(1e400, 0, 0)",
+        "rgba(0, 0, 0, 1e400)",
+    ] {
+        assert!(parse(text).is_none(), "{text}");
+    }
 }
 
 #[test]
