@@ -164,9 +164,21 @@ pub fn sorted_lines(text: &str) -> Vec<&str> {
 /// The text with its lines sorted as [`sorted_lines`], each ending as the
 /// text's lines end, CR LF or LF, and the last one with a line break only
 /// when the text's last line has one.
+///
+/// Written into a string of its exact length, so the longest text takes one
+/// allocation of its size.
 pub fn sort_lines(text: &str) -> String {
     let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut sorted = sorted_lines(text).join(ending);
+    let lines = sorted_lines(text);
+    let endings = lines.len().saturating_sub(1) + usize::from(text.ends_with('\n'));
+    let len = lines.iter().map(|line| line.len()).sum::<usize>() + endings * ending.len();
+    let mut sorted = String::with_capacity(len);
+    for (n, line) in lines.iter().enumerate() {
+        if n > 0 {
+            sorted.push_str(ending);
+        }
+        sorted.push_str(line);
+    }
     if text.ends_with('\n') {
         sorted.push_str(ending);
     }
