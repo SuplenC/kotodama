@@ -12,22 +12,41 @@ fn text(text: &str) -> Clipboard {
     Clipboard::Text(text.into())
 }
 
-/// A clock the test moves on by hand.
+/// A clock the test moves on by hand, which counts how often it is read.
 #[derive(Clone)]
-struct Clock(Arc<Mutex<Instant>>);
+struct Clock(Arc<Mutex<(Instant, usize)>>);
 
 impl Clock {
     fn new() -> Self {
-        Clock(Arc::new(Mutex::new(Instant::now())))
+        Clock(Arc::new(Mutex::new((Instant::now(), 0))))
     }
 
     fn advance(&self, by: Duration) {
-        *self.0.lock().unwrap() += by;
+        self.0.lock().unwrap().0 += by;
     }
 
     fn kept(&self) -> Kept {
         let clock = self.clone();
-        Kept::with_clock(move || *clock.0.lock().unwrap())
+        Kept::with_clock(move || {
+            let mut read = clock.0.lock().unwrap();
+            read.1 += 1;
+            read.0
+        })
+    }
+
+    /// Returns once `kept`'s forgetting thread has read the clock and sleeps
+    /// until the Outcomes are due.
+    fn wait_for_the_forgetting_thread(&self, kept: &Kept) {
+        let waited = Instant::now();
+        // `Kept::result` reads it twice, the forgetting thread once.
+        while self.0.lock().unwrap().1 < 3 {
+            assert!(
+                waited.elapsed() < Duration::from_secs(10),
+                "the forgetting thread never read the clock"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        drop(kept.shared.lock());
     }
 }
 
@@ -108,6 +127,22 @@ fn outcomes_held_ten_minutes_with_no_action_are_gone_from_memory() {
     let waited = Instant::now();
     while kept.held() > 0 {
         assert!(waited.elapsed() < Duration::from_secs(10), "still held");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn outcomes_are_gone_from_memory_when_the_clock_jumps_past_the_bound_while_the_forgetting_thread_sleeps() {
+    let clock = Clock::new();
+    let mut kept = clock.kept();
+    kept.result("maths-6", "87");
+    clock.wait_for_the_forgetting_thread(&kept);
+
+    clock.advance(HOLD);
+
+    let waited = Instant::now();
+    while kept.held() > 0 {
+        assert!(waited.elapsed() < Duration::from_secs(5), "still held");
         thread::sleep(Duration::from_millis(1));
     }
 }
