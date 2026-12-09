@@ -133,9 +133,20 @@ fn is_sha(text: &str) -> bool {
 }
 
 /// Whether `text` alone is a commit's SHA. It needs a letter and a digit, so a plain number, or
-/// a word spelt with the letters a to f, isn't taken for one.
+/// a word spelt with the letters a to f, isn't taken for one; nor is a number with an exponent,
+/// such as `1e10000`.
 fn is_commit(text: &str) -> bool {
-    is_sha(text) && text.bytes().any(|byte| byte.is_ascii_digit()) && text.bytes().any(|byte| byte.is_ascii_lowercase())
+    is_sha(text)
+        && text.bytes().any(|byte| byte.is_ascii_digit())
+        && text.bytes().any(|byte| byte.is_ascii_lowercase())
+        && !is_exponent(text)
+}
+
+/// Whether `text` is digits, one `e` and digits, as a number with an exponent is written.
+fn is_exponent(text: &str) -> bool {
+    let is_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    text.split_once('e')
+        .is_some_and(|(mantissa, exponent)| is_digits(mantissa) && is_digits(exponent))
 }
 
 /// `path#number`, on the forge of the known repository at `path`, else on GitHub.
