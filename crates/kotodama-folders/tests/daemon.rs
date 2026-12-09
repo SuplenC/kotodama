@@ -58,7 +58,11 @@ fn start(root: &Path) -> Client {
     fs::write(
         config.join("config.toml"),
         format!(
-            "[extensions.folders]\n\
+            // The Daemon runs in the test's process, with the desktop's
+            // Wayland in its environment: the Selected text is off, so it
+            // never connects.
+            "[selected_text]\nenabled = false\n\
+             [extensions.folders]\n\
              folders = [{{ path = \"{}\", kind = \"projects\" }}, {{ path = \"{}\", kind = \"scripts\" }}]\n\
              open = [\"true\"]\nterminal = [\"true\"]\n",
             root.join("Projects").display(),
@@ -159,6 +163,7 @@ impl Client {
             result: ResultRef {
                 extension: "folders".into(),
                 id: id.into(),
+                selected_text: false,
             },
             shown: self.shown,
             action: ActionRef {

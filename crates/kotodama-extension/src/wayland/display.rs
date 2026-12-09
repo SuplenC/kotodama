@@ -18,6 +18,7 @@
 //! done over the connection.
 
 use std::ffi::OsString;
+use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ use wayland_client::Connection;
 /// Where the compositor listens: `WAYLAND_DISPLAY`, a name in
 /// `XDG_RUNTIME_DIR` or a path, or without it, the `wayland-N` sockets in
 /// `XDG_RUNTIME_DIR`, lowest `N` first.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Display {
     name: Option<OsString>,
     runtime: Option<PathBuf>,
@@ -96,11 +97,29 @@ impl Display {
     /// while there is no compositor. `waiting` hears why the first try
     /// failed, so the wait is logged once.
     pub fn wait<T>(&self, mut attempt: impl FnMut(Connection) -> Result<T, String>, waiting: impl FnOnce(&str)) -> T {
-        let dir = match &self.name {
+        let dir = self.watched_dir();
+        crate::runtime::wait_for(dir.as_slice(), || self.connect().and_then(&mut attempt), waiting)
+    }
+
+    /// As [`wait`](Self::wait), but gives up, with `None`, as soon as `stop`
+    /// polls readable or hung up
+    /// ([`runtime::wait_for_until`](crate::runtime::wait_for_until)).
+    pub fn wait_until<T>(
+        &self,
+        stop: BorrowedFd<'_>,
+        mut attempt: impl FnMut(Connection) -> Result<T, String>,
+        waiting: impl FnOnce(&str),
+    ) -> Option<T> {
+        let dir = self.watched_dir();
+        crate::runtime::wait_for_until(dir.as_slice(), stop, || self.connect().and_then(&mut attempt), waiting)
+    }
+
+    /// The directory a compositor's socket turns up in.
+    fn watched_dir(&self) -> Option<&Path> {
+        match &self.name {
             Some(name) if Path::new(name).is_absolute() => Path::new(name).parent(),
             _ => self.runtime.as_deref(),
-        };
-        crate::runtime::wait_for(dir.as_slice(), || self.connect().and_then(&mut attempt), waiting)
+        }
     }
 }
 

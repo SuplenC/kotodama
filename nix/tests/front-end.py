@@ -5,7 +5,8 @@
     front-end.py --wait QUERY   waits for Results that aren't empty, as a Live query's
     front-end.py --app QUERY    first enters the app QUERY's first word names, as
                                 `kotodama open --app` does; it goes before --run or --wait
-    front-end.py --listen       prints `ready`, then, for each View pushed, `view<TAB>extension<TAB>id`
+    front-end.py --listen       searches with nothing typed, as a menu does on connecting, and
+                                prints `ready`, then, for each View pushed, `view<TAB>extension<TAB>id`
                                 and its Items, one `title<TAB>subtitle` per line, and `open<TAB>view`
                                 for each request to open, as `kotodama open` sends
 """
@@ -64,7 +65,14 @@ def main():
     send(sock, {"version": 1, "minor": 0, "formats": ["json"]})
     recv(reader)
     if args == ["--listen"]:
-        # Runs until the test ends it; it never searches.
+        # A menu sends its first query as it connects, as the QML Front end
+        # does: until it has searched, the Daemon takes it for a command such
+        # as `kotodama check`, and passes it no `kotodama open`. It is ready
+        # once the Results show the query arrived.
+        send(sock, {"query": {"text": ""}})
+        while not (isinstance(message := recv(reader), dict) and "results" in message):
+            pass
+        # Runs until the test ends it.
         sock.settimeout(None)
         listen(sock, reader)
 

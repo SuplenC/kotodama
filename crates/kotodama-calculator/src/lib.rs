@@ -5,11 +5,13 @@
 //!
 //! - [`Calculator`]: trying a query as a date or time, then as math, and the dates the user named.
 //! - [`Answer`] and its Live query result, with the Actions that copy it.
+//! - [`Calculator::read`]: the Selected text as a [`Reading`].
 //!
 //! # Not here
 //!
 //! - Arithmetic, units and currency through fend: `math.rs`.
 //! - Dates and time zones: `dates.rs`.
+//! - What the Selected text reads as: `reading.rs`.
 //! - Fetching and caching exchange rates: `rates.rs`.
 //! - The protocol loop, settings and Actions: `main.rs`.
 
@@ -19,6 +21,7 @@ mod dates;
 mod locale;
 mod math;
 pub mod rates;
+mod reading;
 
 pub use jiff::Zoned;
 use kotodama_protocol::Action;
@@ -32,6 +35,10 @@ pub use crate::dates::DateError;
 pub use crate::dates::NamedDate;
 pub use crate::locale::DecimalSeparator;
 pub use crate::rates::Rates;
+pub use crate::reading::More;
+pub use crate::reading::READING_KIND;
+pub use crate::reading::Reading;
+pub use crate::reading::Recognised;
 
 /// The primary Action: copies the result.
 pub const COPY: &str = "copy";
@@ -116,6 +123,15 @@ impl Calculator {
             math::Outcome::NeedsRates => Evaluation::NeedsRates,
             math::Outcome::Nothing => Evaluation::Nothing,
         }
+    }
+
+    /// What the Selected text `text` reads as, as of `now`: a unix
+    /// timestamp, a list of numbers, or an expression, which must do
+    /// something to a number, as a query typed without the `=` prefix must.
+    /// An expression is given up sooner than a typed query, so the Reading is
+    /// in the menu's first frame or not at all.
+    pub fn read(&mut self, text: &str, now: &Zoned) -> Recognised {
+        reading::read(text, now, &mut self.math, &self.dates)
     }
 }
 

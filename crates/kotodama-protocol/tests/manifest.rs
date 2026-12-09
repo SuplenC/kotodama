@@ -179,6 +179,74 @@ fn a_fallback_needs_no_prefix_or_trigger() {
 }
 
 #[test]
+fn an_extension_signs_up_for_the_selected_text_with_patterns() {
+    let manifest = parse(
+        r#"
+        name = "calculator"
+        command = ["kotodama-calculator"]
+        [selected_text]
+        patterns = ['^\s*[\d.,]+(\s*[-+*/]\s*[\d.,]+)+\s*$', '^\d{10}$']
+        "#,
+    )
+    .unwrap();
+
+    let selected_text = manifest.selected_text.unwrap();
+    assert_eq!(
+        selected_text.patterns,
+        [r"^\s*[\d.,]+(\s*[-+*/]\s*[\d.,]+)+\s*$", r"^\d{10}$"]
+    );
+}
+
+#[test]
+fn a_sign_up_for_the_selected_text_needs_its_patterns() {
+    let cases = [
+        ("patterns = []", "`selected_text` needs at least one pattern"),
+        (r"pattern = ['^\d+$']", "unknown field `pattern`"),
+    ];
+    for (table, reason) in cases {
+        let toml = format!("name = \"x\"\ncommand = [\"x\"]\n[selected_text]\n{table}");
+
+        let err = parse(&toml).unwrap_err();
+
+        assert!(err.contains(reason), "expected {reason:?} in:\n{err}");
+    }
+}
+
+#[test]
+fn a_contributed_action_may_be_offered_on_plain_text() {
+    let manifest = parse(
+        r#"
+        name = "web-search"
+        command = ["kotodama-web-search"]
+        [[contributed_actions]]
+        kind = "text"
+        id = "translate"
+        title = "Translate"
+        keywords = ["translate"]
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        manifest.contributed_actions[0].to,
+        ContributedTo::Kind(KindName::new("text").unwrap())
+    );
+}
+
+#[test]
+fn a_manifest_without_a_selected_text_table_signs_up_for_none() {
+    let manifest = parse(
+        r#"
+        name = "emoji"
+        command = ["kotodama-emoji"]
+        "#,
+    )
+    .unwrap();
+
+    assert_eq!(manifest.selected_text, None);
+}
+
+#[test]
 fn invalid_manifests_are_rejected_with_the_reason() {
     let cases = [
         (

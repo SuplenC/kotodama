@@ -52,6 +52,30 @@ empty box, or Esc, goes back to the whole search.
 Some Items show only in their app: the emoji and the clipboard history stay
 out of the search, so nothing there crowds out apps and files.
 
+## Highlighted text
+
+Highlight text in foot or FeatherPad, then press Ctrl+Space: the first rows
+are what can be done with it. Up to two Readings come first, then a row for
+the text itself, then the usual rows.
+
+- `+475,237 -331,601`: the sum, `143,636`. Enter copies `143636` and closes
+  the menu; open FeatherPad, highlight it there, and Ctrl+K, "Paste Result"
+  puts the result over it.
+- `12 30 45` or `1700000000`: the sum of a list, or the date a timestamp is
+  (see Calculator below).
+- `example.com` or `~/Projects`: a row that opens it (see The web below).
+- `SuplenC/kotodama#42`: a row that opens the issue on GitHub (see Projects
+  and scripts below).
+- A few plain words: only the row for the text. Ctrl+K on it offers Copy,
+  Search the Web, Translate and Define; typing `translate` puts Translate on
+  Enter.
+
+A highlight is used once: after Enter, open the menu again and it shows the
+usual rows until you highlight something new. Esc keeps it on offer, for 30
+seconds after the highlight. `[selected_text]` in the demo's config turns it
+off (`enabled = false`), keeps it from an Extension (`refused`), or changes
+what Enter does on the row for the text (`primary_action`).
+
 ## Apps
 
 Every desktop app is a Result. Try `fea` (FeatherPad), `foot`, and `htop`,
@@ -87,6 +111,13 @@ stays open:
 Add a repository to `~/Projects` or a script to `~/Scripts` from the terminal
 and it shows up within a moment.
 
+Highlight a git reference in any window and open the menu: `SuplenC/kotodama#42`
+opens that issue or pull request on GitHub, the address of an issue, a pull
+request or a commit on GitHub, GitLab or Codeberg opens as it is, and a commit
+SHA such as `0053d5e` searches GitHub for it. A bare `#42` asks which
+repository it is in, among the projects with a remote on one of those forges;
+the demo's projects have no remote, so here it shows no row.
+
 ## Calculator
 
 Its answer takes the top row; Enter copies it, and Ctrl+K offers "Copy
@@ -101,6 +132,10 @@ Expression and Answer".
   last easter`, `days until friday`.
 - Time zones: `5pm PT in Warsaw`, `now in Tokyo`, `what time is it in Tokyo`.
 - Anything after `=` that evaluates: `= pi`.
+- Highlighted text: highlight `+475,237 -331,601`, `12 30 45` or
+  `1700000000` in another window, then open the menu. The first row is the
+  result, the sum (with the count, average, min and max under it) or the
+  date; Enter copies it, and Ctrl+K offers "Paste Result".
 
 A number alone (`42`) or words get no answer, so they never push other
 Results down. In the calculator's app (`calc`, then Tab) everything typed is
@@ -115,6 +150,22 @@ Esc goes back to the search. Enter types the
 character into the window the menu was opened from; Ctrl+K offers "Copy" and a
 "Type" Action for each skin tone. Open FeatherPad, then the menu, and pick one
 to see it typed.
+
+## Text tools
+
+Highlight text in foot or FeatherPad, then open the menu: when it is JSON, a
+colour code, Base64 or percent-encoded, the first row reads it. Try
+`{"a":[1,2]}` (pretty-printed), `#ff8800` (`rgb(255, 136, 0)`),
+`aGVsbG8gd29ybGQ=` (`hello world`) or `caf%C3%A9` (`café`). Enter copies the
+result; Ctrl+K offers "Paste Result", which replaces the highlight, and the
+other notation or style. The row for the text itself has the transforms in
+Ctrl+K, and typing `upper`, `lower`, `title`, `trim`, `sort` or `count` makes
+one its Enter.
+
+With nothing highlighted, the Text Tools app (`text`, then Tab) does the same
+for what is typed or pasted in it: `Hello World` gives its uppercase,
+lowercase and counts, and `aGVsbG8gd29ybGQ=` reads as `hello world` in the
+top row.
 
 ## Clipboard history
 
@@ -181,6 +232,12 @@ When the real matches leave rows empty, the bottom rows offer "Search
 DuckDuckGo for …", Google and Wikipedia: type something nothing matches, such
 as `wayland compositors`. A query that looks like an address, such as
 `example.com` or `localhost:8080`, opens it from the top row.
+
+Highlight a link, an email address or a path that exists in another window,
+then open the menu: the first row opens it, and its second Action copies it.
+Highlight anything else and Enter on its row searches the web; Translate and
+Define are in its Action panel, and typing `translate` or `define` puts them on
+Enter.
 
 ## AI
 

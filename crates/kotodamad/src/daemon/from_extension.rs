@@ -5,7 +5,7 @@
 //!
 //! - Taking in Items and their edits, and the index's answer once they land.
 //! - Views an Extension updates, and the filters typed into them.
-//! - Live query Results, and the outcome of each Action the Daemon ran.
+//! - Live query Results, Readings, and the outcome of each Action the Daemon ran.
 //!
 //! # Not here
 //!
@@ -50,6 +50,15 @@ use crate::views::Open;
 impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     pub(super) fn extension_message(&mut self, id: ExtensionId, mut message: FromExtension, now: Instant) {
         let name = self.extensions[id.0].name().to_owned();
+        // Readings no open waits for are dropped before anything in them is
+        // looked at: the Extension is told nothing of them, and the log names
+        // the Extension alone.
+        if let FromExtension::Readings { selected_text, .. } = message
+            && !self.readings.expects(id, selected_text)
+        {
+            log::debug!("{name}: dropping Readings no opening waits for");
+            return;
+        }
         for released in reserved::release_message(&mut message) {
             let reason = released.reason();
             log::warn!("{name}: {reason}");
@@ -134,6 +143,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             FromExtension::JobProgress(job) => self.job_progress(id, &name, job),
             FromExtension::RequestActionCatalog => self.send_catalog(id, &name),
             FromExtension::TargetAction { action, identities } => self.target_action(id, &name, &action, identities),
+            FromExtension::Readings {
+                selected_text,
+                readings,
+                done,
+            } => self.take_readings(id, selected_text, readings, done, now),
         }
     }
 

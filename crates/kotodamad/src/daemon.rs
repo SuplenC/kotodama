@@ -17,8 +17,8 @@
 //! - Its methods, by concern, in `daemon/`: each Extension's run (`extensions.rs`), what it sends
 //!   (`from_extension.rs`), the Front ends (`front_ends.rs`), opening on a View (`openings.rs`),
 //!   picks (`picks.rs`) and undoing them (`undo.rs`), the config (`settings.rs`), the search
-//!   (`search.rs`), the Empty query (`empty.rs`), the rows (`rows.rs`) and the hot Items
-//!   (`hot.rs`).
+//!   (`search.rs`), the Empty query (`empty.rs`), the rows (`rows.rs`), the hot Items (`hot.rs`)
+//!   and the Selected text (`selected_text.rs`).
 //!
 //! # Not here
 //!
@@ -55,6 +55,7 @@ use kotodama_protocol::NamespacedKind;
 use kotodama_protocol::Problem;
 use kotodama_protocol::ResultRef;
 use kotodama_protocol::Scope;
+use kotodama_protocol::SelectedTextReaders;
 use kotodama_protocol::ShownResult;
 use kotodama_protocol::Table;
 use kotodama_protocol::ToExtension;
@@ -112,6 +113,11 @@ use crate::rank;
 use crate::rank::Haystack;
 use crate::rank::Tier;
 use crate::rank::Tiers;
+use crate::selected_rows::Plain;
+use crate::selected_rows::Readings;
+use crate::selected_text::Changes;
+use crate::selected_text::SelectedText;
+use crate::selected_text::Text;
 use crate::targets::Targets;
 use crate::verbs::Verb;
 use crate::verbs::Verbs;
@@ -126,6 +132,7 @@ mod openings;
 mod picks;
 mod rows;
 mod search;
+mod selected_text;
 mod settings;
 mod undo;
 
@@ -165,7 +172,8 @@ pub trait Launcher {
 }
 
 /// Types or pastes into the focused window, copies, starts programs for the
-/// user, and shows desktop notifications.
+/// user, shows desktop notifications, and watches and reads the primary
+/// selection for the Selected text.
 pub trait Desktop {
     /// How text goes into windows, as the config says, whenever a config load changes it.
     fn configure(&mut self, _settings: DesktopSettings) {}
@@ -175,6 +183,14 @@ pub trait Desktop {
     fn launch(&mut self, command: Vec<String>);
     /// Shows a desktop notification, as when a job finishes.
     fn notify(&mut self, summary: String, body: String);
+    /// Notes the time of each change of the primary selection in `changes`
+    /// until told to stop, connecting to the compositor at once; `None` stops, and
+    /// lets go of what it held. The text is never read but when asked.
+    fn watch_selection(&mut self, _changes: Option<Arc<Changes>>) {}
+    /// Reads the primary selection last noted, for the read `id`, giving up
+    /// at `deadline`, and answers with [`Event::SelectedText`], with no text
+    /// when there is none to read.
+    fn read_selection(&mut self, _id: u64, _deadline: Instant) {}
 }
 
 /// What an Action asked the Daemon to put into the window the user came from,
@@ -239,6 +255,12 @@ pub enum Event {
         front_end: FrontEndId,
         message: ToFrontEnd,
     },
+    /// The desktop's answer to the read `id` of the Selected text: the text,
+    /// or `None` when the source had none or was too slow.
+    SelectedText {
+        id: u64,
+        text: Option<Text>,
+    },
 }
 
 /// Every field but a Front end's `disconnect`, a closure.
@@ -296,6 +318,11 @@ impl fmt::Debug for Event {
                 .debug_struct("Completed")
                 .field("front_end", front_end)
                 .field("message", message)
+                .finish(),
+            Event::SelectedText { id, text } => f
+                .debug_struct("SelectedText")
+                .field("id", id)
+                .field("text", text)
                 .finish(),
         }
     }
@@ -570,6 +597,10 @@ pub(crate) enum Source {
     Live(ExtensionId, u32),
     /// The Daemon's own `n`th Item.
     Own(u32),
+    /// The `n`th Reading of the Selected text, in arrival order.
+    Reading(u32),
+    /// The Daemon's own row for the Selected text.
+    SelectedText,
     /// The Alias the query names, when its Item is gone or its Extension is
     /// down: a row that says so and can't run.
     Unavailable,
@@ -795,6 +826,9 @@ enum Update {
 
 /// One Front end's search.
 struct Session {
+    /// The Front end it is, for what belongs to one menu alone, such as the
+    /// rows of the Selected text.
+    id: FrontEndId,
     sender: SyncSender<ToFrontEnd>,
     disconnect: Option<Box<dyn FnOnce() + Send>>,
     /// Left its channel full: it has stopped reading.
@@ -851,12 +885,18 @@ struct Session {
     /// The verb's subject as nucleo matches it, which highlights the titles
     /// of `by_verb`.
     subject: Option<Pattern>,
+    /// The Action of the plain row for the Selected text whose keyword the
+    /// query matched best, which Enter runs on it.
+    plain_action: Option<ActionRef>,
     /// Whether it has sent a query. A Front end that only passes on commands
     /// never does, and gets no Results.
     searched: bool,
     /// Whether it has asked for a menu, as `kotodama` does: a Front end
     /// that asks is no menu itself.
     asked_for_menu: bool,
+    /// When its menu last became visible, while it is: from
+    /// `FromFrontEnd::Shown` to `FromFrontEnd::Hidden` or `Closed`.
+    shown_at: Option<Instant>,
     update: Update,
     /// The part of the day the Empty query was last ranked in, as
     /// [`history::part_of_day`] names it.
@@ -1405,6 +1445,21 @@ pub struct Daemon<L, D, S> {
     completions: Completions,
     /// `[files]`, as of the last config.
     files: completion::Settings,
+    /// `[selected_text]`, as of the last config.
+    selected_settings: crate::selected_text::Settings,
+    /// When the primary selection changed, and the Selected text of this
+    /// open.
+    selected: SelectedText,
+    /// Who gets the Selected text and who is refused it, as `Status` says;
+    /// `None` with the switch off.
+    readers: Option<SelectedTextReaders>,
+    /// The menu the Selected text of this open was read for: the one whose
+    /// Empty query gets its rows first, and whose hiding ends the open.
+    selected_menu: Option<FrontEndId>,
+    /// The Readings of the Selected text of this open.
+    readings: Readings,
+    /// The plain row for the Selected text of this open, while it is held.
+    plain: Option<Plain>,
 }
 
 /// The Extensions and the Front ends by count: the rest is the Index, the
@@ -1500,6 +1555,17 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             home: env::var_os("HOME").map(PathBuf::from),
             completions: Completions::default(),
             files: completion::Settings::default(),
+            // Off until the config is read, so the desktop hears of the
+            // switch as it is set.
+            selected_settings: crate::selected_text::Settings {
+                enabled: false,
+                ..crate::selected_text::Settings::default()
+            },
+            selected: SelectedText::new(Arc::new(Changes::new(now))),
+            readers: None,
+            selected_menu: None,
+            readings: Readings::default(),
+            plain: None,
         };
         daemon.set_config(config, now);
         daemon
@@ -1653,6 +1719,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     session.send(message);
                 }
             }
+            Event::SelectedText { id, text } => {
+                if self.selected.arrived(id, text, now) {
+                    self.selected_text_arrived(now);
+                }
+            }
             Event::Kept(Kept { hot, ahead, reads }) => {
                 self.index.keep(reads);
                 match hot {
@@ -1696,6 +1767,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         self.expire_undos(now);
         self.open_overdue(now);
+        // Both, so a read that ran out drops the Readings' wait with it.
+        if self.selected.expire(now) | self.readings.expire(now) {
+            self.selected_text_settled(now);
+        }
         self.release_held();
         self.settle_awaiting_menu(now);
         self.flush(now);
@@ -1720,12 +1795,14 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             .filter(|opening| opening.awaited())
             .map(|opening| opening.deadline);
         let menu = self.awaiting_menu.iter().map(|&(_, _, until)| until);
+        let selected_text = self.selected.deadline().into_iter().chain(self.readings.deadline());
         restarts
             .chain(live)
             .chain(output)
             .chain(undo)
             .chain(opening)
             .chain(menu)
+            .chain(selected_text)
             .min()
     }
 

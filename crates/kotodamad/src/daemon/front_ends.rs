@@ -123,6 +123,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         disconnect: Box<dyn FnOnce() + Send>,
     ) {
         let session = Session {
+            id,
             sender,
             disconnect: Some(disconnect),
             hung: Cell::new(false),
@@ -147,8 +148,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             verb: None,
             by_verb: Vec::new(),
             subject: None,
+            plain_action: None,
             searched: false,
             asked_for_menu: false,
+            shown_at: None,
             update: Update::None,
             empty_ranked_in: None,
             filters: Vec::new(),
@@ -161,6 +164,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         session.send(ToFrontEnd::Status {
             down: self.down.clone(),
             problems: self.problems.sent.clone(),
+            selected_text: self.readers.clone(),
         });
         if let Some(offer) = self.latest_undo().and_then(Undoable::offer) {
             session.send(offer);
@@ -191,6 +195,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     pub(super) fn front_end_down(&mut self, id: FrontEndId) {
+        self.menu_gone(id);
         if let Some(session) = self.sessions.remove(&id) {
             for (ext, live) in session.live.iter().enumerate() {
                 if let Some(query) = live.sent {
@@ -245,7 +250,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     self.forget_result(id, &result, now)
                 } else if daemons && action.id == CLEAR_EXTENSION_HISTORY {
                     self.clear_extension_history(id, &result, now)
-                } else if result.extension == OWN {
+                } else if result.extension == OWN && !result.selected_text {
                     self.run_own(id, &result, &action, &arguments, now)
                 } else {
                     self.run_action(id, &result, &action, arguments, Missing::AskInForm, now)
@@ -278,7 +283,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             }
             FromFrontEnd::FilterView { extension, view, text } if extension == OWN => self.filter_pick(id, &view, text),
             FromFrontEnd::FilterView { extension, view, text } => self.filter_view(id, &extension, &view, text),
-            FromFrontEnd::Closed => self.closed(Some(id)),
+            FromFrontEnd::Closed => {
+                self.menu_hidden(id);
+                self.closed(Some(id));
+            }
             // The menu may open on the Empty query, which may have been
             // ranked hours ago.
             FromFrontEnd::Open { .. } | FromFrontEnd::Toggle => {
@@ -295,8 +303,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                 }
             }
             FromFrontEnd::Undo { change } => self.undo(change),
+            FromFrontEnd::Hidden => self.menu_hidden(id),
             FromFrontEnd::Shown => {
                 self.shown_last = Some(id);
+                self.menu_shown(id, now);
                 self.shown(id, now);
             }
             FromFrontEnd::CompletePath {
@@ -353,25 +363,33 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// The menu `kotodama open` and `toggle` from `from` go to: of the Front
-    /// ends that never asked for a menu themselves, the one shown last, else
-    /// the one that connected last. One menu, not every one: a menu per
-    /// screen, or two shells that each place one, would all open at once and
-    /// fight over the keyboard, and the Daemon can't tell which screen has
-    /// the focus without knowing the compositor.
+    /// ends that have searched and never asked for a menu themselves, the one
+    /// shown last, else the one that connected last. One menu, not every one:
+    /// a menu per screen, or two shells that each place one, would all open
+    /// at once and fight over the keyboard, and the Daemon can't tell which
+    /// screen has the focus without knowing the compositor. A Front end that
+    /// never searched, as `kotodama check`, shows no Results and is no menu.
     pub(super) fn menu(&self, from: FrontEndId) -> Option<FrontEndId> {
-        let is_menu =
-            |id: &FrontEndId| *id != from && self.sessions.get(id).is_some_and(|session| !session.asked_for_menu);
+        let is_menu = |id: &FrontEndId| {
+            *id != from && (self.sessions.get(id)).is_some_and(|session| session.searched && !session.asked_for_menu)
+        };
         self.shown_last
             .filter(is_menu)
             .or_else(|| self.sessions.keys().copied().filter(is_menu).max())
     }
 
     /// Passes `kotodama open` or `toggle` on to the menu, and tells the Front
-    /// end that asked how many menus it reached: one, or none.
+    /// end that asked how many menus it reached: one, or none. The open
+    /// before is over, and a plain open waits for the Selected text, when
+    /// there is any to read.
     pub(super) fn ask_menu(&mut self, from: FrontEndId, message: FromFrontEnd, now: Instant) {
         let menus = u32::from(self.menu(from).is_some());
+        self.selected_open_over();
         self.warm = true;
         self.refresh_empty(Update::Fresh, Some(from));
+        if self.opens_plainly(from, &message) {
+            self.read_selected_text(from, now);
+        }
         match message {
             FromFrontEnd::Open { query, view } => {
                 // Again, for a menu that connected since.
@@ -407,8 +425,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return;
         }
         for (from, message, until) in std::mem::take(&mut self.awaiting_menu) {
-            let searched = |id: FrontEndId| self.sessions.get(&id).is_some_and(|s| s.searched);
-            if self.menu(from).is_some_and(searched) {
+            if self.menu(from).is_some() {
                 self.ask_menu(from, message, now);
             } else if until <= now {
                 if let Some(session) = self.sessions.get(&from) {
@@ -442,7 +459,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let Some(session) = self.sessions.get(&front_end) else {
             return false;
         };
-        let Some(source) = self.source_of(session, &result.extension, &result.id) else {
+        let Some(source) = self.shown_source(session, result) else {
             return false;
         };
         session
@@ -544,18 +561,24 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Passes `message` on to the menu `from` asks, or holds it back while
-    /// the menus wait on a View.
+    /// the menus wait on a View or the Selected text.
     pub(super) fn ask_menus(&mut self, from: FrontEndId, message: ToFrontEnd) {
-        if self.openings.iter().any(Opening::awaited) {
+        if self.holds() {
             self.held.push((from, message));
         } else {
             self.to_menu(from, message);
         }
     }
 
-    /// Passes on what was held back, once no View is awaited.
+    /// Whether the menus wait: on a View `kotodama open --view` asked for,
+    /// or on the Selected text an open reads and the Readings of it.
+    fn holds(&self) -> bool {
+        self.openings.iter().any(Opening::awaited) || self.awaits_selected_text()
+    }
+
+    /// Passes on what was held back, once nothing is awaited.
     pub(super) fn release_held(&mut self) {
-        if self.held.is_empty() || self.openings.iter().any(Opening::awaited) {
+        if self.held.is_empty() || self.holds() {
             return;
         }
         for (from, message) in std::mem::take(&mut self.held) {

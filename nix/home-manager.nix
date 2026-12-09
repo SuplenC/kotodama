@@ -73,6 +73,10 @@ let
     in_search = options.inSearch;
   };
   webSearch = app "`web`" "true";
+  # A web search's `translate` or `define` page. The opener takes anything but
+  # a web page as a file, a program's URL or an option of its own, so the
+  # Extension skips one for its default; the type fails the build instead.
+  webPage = lib.types.strMatching "[hH][tT][tT][pP][sS]?://.*[{]query[}].*";
   # The table's settings that are set; the rest keep their defaults.
   set = lib.filterAttrs (_: value: value != null);
   # A list of tables, as the TOML has it: each without its unset settings.
@@ -115,6 +119,11 @@ let
       inherit (cfg.emptyQuery) menu;
     };
     ranking = set { inherit (cfg.ranking) kinds; };
+    selected_text = set {
+      inherit (cfg.selectedText) enabled refused;
+      fresh_seconds = cfg.selectedText.freshSeconds;
+      primary_action = cfg.selectedText.primaryAction;
+    };
     quicklink_defaults = set { inherit (cfg.quicklinkDefaults) opener; };
     extensions =
       set {
@@ -166,7 +175,17 @@ let
           }
           // appSettings ext.folders
         );
-        web-search = set ({ inherit (ext.web-search) engines; } // appSettings ext.web-search);
+        web-search = set (
+          {
+            inherit (ext.web-search)
+              engines
+              translate
+              define
+              ;
+          }
+          // appSettings ext.web-search
+        );
+        text-tools = set (appSettings ext.text-tools);
         system = set (appSettings ext.system);
         hyprland = set (appSettings ext.hyprland);
       };
@@ -431,6 +450,27 @@ in
       `[ "app" "project" "url" "*" "file" ]`.
     '';
 
+    selectedText = {
+      enabled = optional lib.types.bool ''
+        `enabled`: whether the text highlighted in any window is offered as
+        the menu opens. Off, the Daemon never reads it, and no Extension gets
+        it. Unset, true.
+      '';
+      freshSeconds = optional (lib.types.ints.between 1 3600) ''
+        `fresh_seconds`: how long after it is highlighted the text is offered.
+        Unset, 30.
+      '';
+      refused = optional (lib.types.listOf lib.types.str) ''
+        `refused`: Extensions, by name, that never get the text, neither as
+        the menu opens nor through their Actions on it. `kotodama check` lists
+        who gets it. Unset, none.
+      '';
+      primaryAction = optional (lib.types.strMatching "[^/]+/.+") ''
+        `primary_action`: the Action Enter runs on the row for the text, as
+        `<extension>/<action>`. Unset, `web-search/search`.
+      '';
+    };
+
     quicklinkDefaults.opener = optional command ''
       `opener` of `[quicklink_defaults]`: the program, and its first
       arguments, that a URL Quicklink naming no opener opens with. Unset,
@@ -573,16 +613,31 @@ in
                 description = "What the engine is called.";
               };
               url = lib.mkOption {
-                type = lib.types.strMatching ".*[{]query[}].*";
-                description = "The URL template, with `{query}` where the query goes, percent-encoded.";
+                type = webPage;
+                description = "The URL template: it starts with `http://` or `https://`, and takes the query, percent-encoded, where `{query}` is.";
               };
             };
           }
         ))
         "`engines`: searched in this order; an empty list leaves only addresses. Unset, DuckDuckGo, Google and Wikipedia.";
+    extensions.web-search.translate = optional webPage ''
+      `translate`: the page Translate opens for the text on the menu's row
+      for the Selected text, or any other plain text. It starts with
+      `http://` or `https://`, and takes the text, percent-encoded, where
+      `{query}` is and the user's language where `{language}` is. Unset,
+      Google Translate from the language it detects into the user's.
+    '';
+    extensions.web-search.define = optional webPage ''
+      `define`: the page Define opens for the text on the menu's row for the
+      Selected text, or any other plain text. It starts with `http://` or
+      `https://`, and takes the text, percent-encoded, where `{query}` is and
+      the user's language where `{language}` is. Unset, the Wiktionary in
+      the user's language.
+    '';
     extensions.web-search.word = webSearch.word;
     extensions.web-search.inSearch = webSearch.inSearch;
     extensions.web-search.boost = webSearch.boost;
+    extensions.text-tools = app "`text`" "false";
     extensions.system = app "`system`" "true";
     extensions.hyprland = app "`hyprland`" "true, but for the binds, which only its app shows";
 

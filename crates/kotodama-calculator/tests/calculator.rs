@@ -93,12 +93,27 @@ impl Calculator {
     }
 
     fn run(&mut self, id: &str, action: &str) -> Outcome {
+        self.run_on("calculator.answer", id, action)
+    }
+
+    fn run_on(&mut self, kind: &str, id: &str, action: &str) -> Outcome {
         let item = ItemRef {
             id: id.into(),
-            kind: ItemKind::Namespaced(NamespacedKind::new("calculator.answer").unwrap()),
+            kind: ItemKind::Namespaced(NamespacedKind::new(kind).unwrap()),
         };
         self.extension.start_run(7, action, item, BTreeMap::new());
         self.extension.outcome(7, |_| false)
+    }
+
+    /// Sends `text` as the Selected text of the opening `id`, and returns the
+    /// Readings that answer it, up to the one marked `done`.
+    fn read(&mut self, id: u64, text: &str) -> Vec<Reading> {
+        self.send(ToExtension::SelectedText { id, text: text.into() });
+        self.extension.readings(id)
+    }
+
+    fn run_reading(&mut self, id: &str, action: &str) -> Outcome {
+        self.run_on("calculator.reading", id, action)
     }
 }
 
@@ -111,6 +126,14 @@ struct Endpoint {
 
 impl Endpoint {
     fn start() -> Self {
+        let (release, released) = mpsc::channel();
+        drop(release);
+        Self::start_held(released)
+    }
+
+    /// An endpoint that answers each request once `released` gets a message
+    /// or its sender is dropped.
+    fn start_held(released: Receiver<()>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/latest", listener.local_addr().unwrap());
         let (sender, requests) = mpsc::channel();
@@ -124,6 +147,7 @@ impl Endpoint {
                 while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
                     line.clear();
                 }
+                let _ = released.recv();
                 let _ = write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{RATES}",
@@ -144,6 +168,14 @@ impl Endpoint {
             panic!("expected no request, got {request}");
         }
     }
+}
+
+/// A rates URL nothing listens on, so a fetch from it fails at once.
+fn unreachable() -> Table {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/latest", listener.local_addr().unwrap());
+    drop(listener);
+    config(&[("rates_url", Value::String(url))])
 }
 
 fn config(pairs: &[(&str, Value)]) -> Table {
@@ -327,4 +359,137 @@ fn with_the_network_off_and_nothing_cached_currency_gets_no_results() {
     let mut calc = Calculator::start(tempfile::tempdir().unwrap(), offline(&endpoint));
     assert_eq!(calc.answer("100 usd to eur"), None);
     endpoint.quiet();
+}
+
+#[test]
+fn the_selected_text_is_answered_with_a_reading_whose_actions_copy_and_paste_its_result() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+
+    let readings = calc.read(6, "+475,237 -331,601");
+
+    assert_eq!(readings.len(), 1);
+    let item = &readings[0].item;
+    assert_eq!(readings[0].sort, "maths");
+    assert_eq!(item.title, "143,636");
+    assert_eq!(item.subtitle.as_deref(), Some("475,237 − 331,601"));
+    assert_eq!(
+        calc.run_reading(&item.id, "paste"),
+        Outcome::Paste(Clipboard::Text("143636".into()))
+    );
+}
+
+#[test]
+fn enter_on_a_reading_copies_its_result_and_the_action_panel_each_number_of_a_list() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+    let id = calc.read(1, "12\n30\n45").remove(0).item.id;
+    assert_eq!(
+        calc.run_reading(&id, "copy"),
+        Outcome::Copy(Clipboard::Text("87".into()))
+    );
+
+    for (action, copied) in [
+        ("copy-count", "3"),
+        ("copy-average", "29"),
+        ("copy-min", "12"),
+        ("copy-max", "45"),
+    ] {
+        let id = calc.read(2, "12\n30\n45").remove(0).item.id;
+        assert_eq!(
+            calc.run_reading(&id, action),
+            Outcome::Copy(Clipboard::Text(copied.into())),
+            "{action}"
+        );
+    }
+}
+
+#[test]
+fn a_selected_text_that_reads_as_nothing_is_answered_done_with_no_readings() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+
+    assert!(calc.read(3, "2026-12-09").is_empty());
+    assert!(calc.read(4, "2 +").is_empty());
+}
+
+#[test]
+fn an_action_runs_on_the_readings_of_the_latest_opening_only_and_only_once() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+    let old = calc.read(1, "1 + 1").remove(0).item.id;
+    let new = calc.read(2, "2 + 2").remove(0).item.id;
+    assert_ne!(old, new);
+
+    assert!(matches!(calc.run_reading(&old, "copy"), Outcome::Failed { .. }));
+    let new = calc.read(3, "2 + 2").remove(0).item.id;
+    assert_eq!(
+        calc.run_reading(&new, "copy"),
+        Outcome::Copy(Clipboard::Text("4".into()))
+    );
+    assert!(matches!(calc.run_reading(&new, "copy"), Outcome::Failed { .. }));
+}
+
+#[test]
+fn a_failed_action_on_a_reading_says_nothing_of_the_text() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+    let id = calc.read(1, "1234 + 5678").remove(0).item.id;
+    calc.read(2, "3 + 4");
+
+    let Outcome::Failed { message } = calc.run_reading(&id, "copy") else {
+        panic!("a Reading of an earlier opening runs nothing");
+    };
+
+    assert!(!message.contains("1234"), "{message}");
+    assert!(!message.contains("6912"), "{message}");
+}
+
+#[test]
+fn a_selected_text_that_converts_currency_is_read_once_the_rates_are_fetched() {
+    let endpoint = Endpoint::start();
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), online(&endpoint));
+
+    let readings = calc.read(5, "100 usd to eur");
+
+    assert!(endpoint.requested());
+    let titles: Vec<&str> = readings.iter().map(|reading| reading.item.title.as_str()).collect();
+    assert_eq!(titles, ["80 EUR"]);
+}
+
+#[test]
+fn a_selected_text_waiting_for_rates_is_dropped_when_the_next_one_arrives() {
+    let (release, released) = mpsc::channel();
+    let endpoint = Endpoint::start_held(released);
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), online(&endpoint));
+    calc.send(ToExtension::SelectedText {
+        id: 5,
+        text: "100 usd to eur".into(),
+    });
+
+    let titles: Vec<String> = calc
+        .read(6, "1 + 1")
+        .into_iter()
+        .map(|reading| reading.item.title)
+        .collect();
+    release.send(()).unwrap();
+
+    assert_eq!(titles, ["2"]);
+    assert!(endpoint.requested());
+    calc.extension.quiet();
+}
+
+#[test]
+fn a_selected_text_waiting_for_rates_is_answered_done_with_no_readings_when_the_fetch_fails() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), unreachable());
+
+    assert!(calc.read(5, "100 usd to eur").is_empty());
+}
+
+#[test]
+fn reading_the_selected_text_leaves_the_typed_calculator_as_it_was() {
+    let mut calc = Calculator::start(tempfile::tempdir().unwrap(), Table::new());
+    let id = calc.ask("42*2", None);
+    let item = calc.results(id).remove(0).item.id;
+
+    calc.read(1, "12 30 45");
+
+    assert_eq!(calc.run(&item, "copy"), Outcome::Copy(Clipboard::Text("84".into())));
+    assert_eq!(calc.answer("1+1").as_deref(), Some("2"));
+    assert_eq!(calc.answer("12 30 45"), None);
 }

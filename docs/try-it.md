@@ -73,8 +73,8 @@ Add the flake and its home-manager module:
     # Optional: the look, by KotodamaMenu's property names. Unset, its defaults.
     # frontEnd.look = { background = "#1d2021"; accent = "#d79921"; fontFamily = "Inter"; };
 
-    # Apps, calculator, clipboard, emoji and web search are on unless turned
-    # off; the Hyprland and System checks below need these two.
+    # Apps, calculator, clipboard, emoji, text tools and web search are on
+    # unless turned off; the Hyprland and System checks below need these two.
     extensions.hyprland.enable = true;
     extensions.system.enable = true;
     # Optional: something to find besides apps.
@@ -156,19 +156,20 @@ Kotodama needs a few Wayland protocols, and each compositor has its own set:
 
 - **Menu**: the shipped Front end is a layer-shell surface (wlr-layer-shell, through Quickshell). Without it there is no menu.
 - **Typing and paste**: the Daemon types through virtual-keyboard (`zwp_virtual_keyboard_v1`) and sets the clipboard through ext-data-control, or wlr-data-control where that is all there is. The clipboard Extension reads copies the same way.
+- **Selected text**: the Daemon follows the primary selection through ext-data-control, or wlr-data-control version 2 (version 1 has no primary selection), and reads it as the menu opens.
 - **Windows**: the system Extension lists windows through wlr-foreign-toplevel-management, and steps aside on Hyprland, where the Hyprland Extension lists them from Hyprland's IPC.
 - **Keyboard shortcuts**: the Hyprland Extension's Shortcuts View reads Hyprland's binds, so Hyprland only.
 
-| Compositor | Menu | Typing and paste | Windows | Shortcuts | Notes |
-| --- | --- | --- | --- | --- | --- |
-| Hyprland | yes, tested | yes | yes (Hyprland IPC), tested | yes, tested | Tested in CI's Hyprland VM (`nix/tests/hyprland.nix`). |
-| sway | yes, tested | yes, tested | yes, tested | no | Tested in CI: the e2e tests run on headless sway. |
-| river | expected | expected | unverified | no | river has no wlr-foreign-toplevel-management as far as we know. |
-| niri | expected | expected | expected | no | Unverified on real hardware. |
-| labwc | expected | expected | expected | no | Unverified on real hardware. |
-| Wayfire | expected | expected | expected | no | Unverified on real hardware. |
-| KDE Plasma | expected | unverified | no | no | KWin has layer-shell; its virtual-keyboard and data-control support is unverified. No wlr-foreign-toplevel-management, so no windows. |
-| GNOME | no | no | no | no | Mutter has no layer-shell, so no menu. |
+| Compositor | Menu | Typing and paste | Selected text | Windows | Shortcuts | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hyprland | yes, tested | yes | yes | yes (Hyprland IPC), tested | yes, tested | Tested in CI's Hyprland VM (`nix/tests/hyprland.nix`). The Selected text is seen from Chrome; Firefox, a terminal and keyboard selections are not yet. |
+| sway | yes, tested | yes, tested | yes, tested | yes, tested | no | Tested in CI: the e2e tests run on headless sway. |
+| river | expected | expected | expected | unverified | no | river has no wlr-foreign-toplevel-management as far as we know. |
+| niri | expected | expected | expected | expected | no | Unverified on real hardware. |
+| labwc | expected | expected | expected | expected | no | Unverified on real hardware. |
+| Wayfire | expected | expected | expected | expected | no | Unverified on real hardware. |
+| KDE Plasma | expected | unverified | unverified | no | no | KWin has layer-shell; its virtual-keyboard and data-control support is unverified. No wlr-foreign-toplevel-management, so no windows. |
+| GNOME | no | no | no | no | no | Mutter has no layer-shell, so no menu. |
 
 "Tested" means CI runs it. "Expected" means the compositor implements the protocol, but nobody has tried Kotodama on it yet. Reports are welcome, either way.
 
@@ -246,6 +247,19 @@ Some need extras: the shell example Extension for the Views checks (link `exampl
 
 - [ ] Forget, and undo by typing `undo`.
 
+### Selected text
+
+- [ ] Highlight `+475,237 -331,601` in a browser and open the menu: `143,636` is the first row in the first frame, the plain row for the text follows, and Enter copies `143636` and closes the menu.
+- [ ] Highlight `example.com`, `me@example.com` and `/etc/hosts` in turn: "Open example.com", "Email me@example.com" and "Open /etc/hosts" come first, and each opens on Enter.
+- [ ] With the folders Extension on, highlight `SuplenC/kotodama#278`: its row opens the issue on GitHub; `#278` lists the projects with a remote on a forge, and a commit's SHA searches GitHub for it.
+- [ ] Highlight `{"a":[1,2]}`: the Text tools Reading pretty-prints it (see [Text tools](#text-tools)).
+- [ ] Highlight a few plain words: only the plain row, whose Enter searches the web; Ctrl+K holds Copy, Translate, Define and the transforms, and typing `translate` puts Translate on Enter.
+- [ ] Highlight the same text from Firefox, foot and with the keyboard (Shift+arrows): each offers it, and switching windows without highlighting again doesn't make an old highlight fresh.
+- [ ] Used once: after Enter on a row, opening the menu again shows the usual rows; after Esc, the Readings are still there.
+- [ ] Waiting 30 seconds after a highlight, the menu opens as usual.
+- [ ] Text highlighted in the menu's own search box isn't offered the next time it opens.
+- [ ] `[selected_text] enabled = false`: no rows for highlighted text, and `kotodama check` says `Selected text: off`; `refused = ["web-search"]` leaves out its Readings and its Actions on the plain row, and `kotodama check` lists it as refused.
+
 ### Web search
 
 - [ ] `weather` shows search rows at the bottom and Enter opens the browser.
@@ -258,6 +272,13 @@ Some need extras: the shell example Extension for the Views checks (link `exampl
 - [ ] Copy.
 - [ ] The frankfurter currency fetch.
 - [ ] Time zones.
+
+### Text tools
+
+- [ ] Highlight `{"a":[1,2]}` in a browser and open the menu: the pretty-printed JSON is the first row in the first frame, and Enter copies it.
+- [ ] "Paste Result" on `#ff8800` highlighted in a text field replaces it with `rgb(255, 136, 0)`.
+- [ ] A word selected with a double click shows no Reading, only the row for the text.
+- [ ] `count` with text highlighted, then Enter: the counts View; Enter on a count copies its number.
 
 ### Folders
 

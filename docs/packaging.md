@@ -12,7 +12,7 @@ Kotodama ships as separate packages, each versioned by its own crate ([Installin
 | `kotodama-qml` | `kotodama-qml` | `lib/qt-6/qml/Kotodama/{qmldir,plugin.qmltypes,libKotodama.so}`, `share/kotodama/quickshell/shell.qml` |
 | `kotodama-<name>` | `kotodama-<name>` | `share/kotodama/extensions/<name>/{manifest.toml,kotodama-<name>}` |
 
-The Bundled extensions are `apps`, `calculator`, `clipboard`, `emoji`, `web-search`, `ai`, `folders`, `hyprland` and `system` (`nix/extensions.nix`). Paths are relative to the install prefix, such as `/usr`.
+The Bundled extensions are `apps`, `calculator`, `clipboard`, `emoji`, `text-tools`, `web-search`, `ai`, `folders`, `hyprland` and `system` (`nix/extensions.nix`). Paths are relative to the install prefix, such as `/usr`.
 
 ## Building
 

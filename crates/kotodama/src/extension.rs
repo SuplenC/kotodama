@@ -23,7 +23,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: kotodama extension check <dir> [--query <text>] [--run <item id>]
+const USAGE: &str = "usage: kotodama extension check <dir> [--query <text>] [--run <item id>] [--selected-text <text>]
        kotodama extension new <name> [--lang shell|python|rust] [--dir <parent dir>]";
 
 /// What `kotodama extension` was asked to do.
@@ -99,6 +99,7 @@ fn parse(args: &[String]) -> Result<Command, ParseError> {
                 match flag {
                     "--query" => options.query = Some(value.to_owned()),
                     "--run" => options.run = Some(value.to_owned()),
+                    "--selected-text" => options.selected_text = Some(value.to_owned()),
                     _ => return Err(ParseError::UnknownOption(flag.to_owned())),
                 }
             }

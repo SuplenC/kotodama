@@ -151,6 +151,7 @@ message FromExtension {
     FromExtension.WithdrawPick withdraw_pick = 11;
     FromExtension.Status status = 12;
     FromExtension.TargetAction target_action = 13;
+    FromExtension.Readings readings = 14;
   }
 
   message ActionDone {
@@ -170,6 +171,12 @@ message FromExtension {
 
   message PopView {
     string view = 1;
+  }
+
+  message Readings {
+    uint64 selected_text = 1;
+    repeated Reading readings = 2;
+    bool done = 3;
   }
 
   message RemoveItems {
@@ -211,6 +218,7 @@ message FromFrontEnd {
     FromFrontEnd.Undo undo = 11;
     Empty shown = 12;
     FromFrontEnd.CompletePath complete_path = 13;
+    Empty hidden = 14;
   }
 
   message CompletePath {
@@ -287,6 +295,7 @@ message Item {
   bool app_only = 15;
   repeated string weak_keywords = 16;
   bool yields = 17;
+  optional string text = 18;
 }
 
 message ItemRef {
@@ -296,6 +305,7 @@ message ItemRef {
   optional string path = 4;
   optional string address = 5;
   optional string url = 6;
+  optional string text = 7;
 }
 
 message Job {
@@ -379,9 +389,15 @@ message Problem {
   string message = 2;
 }
 
+message Reading {
+  Item item = 1;
+  string sort = 2;
+}
+
 message ResultRef {
   string extension = 1;
   string id = 2;
+  bool selected_text = 3;
 }
 
 message Scope {
@@ -396,6 +412,11 @@ message SelectOption {
   string label = 2;
 }
 
+message SelectedTextReaders {
+  repeated string sent_to = 1;
+  repeated string refused = 2;
+}
+
 message ShownResult {
   string extension = 1;
   Item item = 2;
@@ -404,6 +425,7 @@ message ShownResult {
   optional string alias = 5;
   optional string unavailable = 6;
   ActionRef primary = 7;
+  bool selected_text = 8;
 }
 
 message ToExtension {
@@ -417,6 +439,7 @@ message ToExtension {
     ToExtension.FilterView filter_view = 7;
     ToExtension.ActionCatalog action_catalog = 8;
     ToExtension.Rejected rejected = 9;
+    ToExtension.SelectedText selected_text = 10;
   }
 
   message ActionCatalog {
@@ -447,6 +470,11 @@ message ToExtension {
     string action = 2;
     ItemRef item = 3;
     map<string, string> arguments = 4;
+  }
+
+  message SelectedText {
+    uint64 id = 1;
+    string text = 2;
   }
 
   message SubmitForm {
@@ -556,6 +584,7 @@ message ToFrontEnd {
   message Status {
     repeated string down = 1;
     repeated Problem problems = 2;
+    SelectedTextReaders selected_text = 3;
   }
 
   message UpdateView {

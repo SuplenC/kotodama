@@ -20,6 +20,17 @@ fn check_takes_a_directory_then_a_query_and_an_item_to_run() {
 }
 
 #[test]
+fn check_takes_the_selected_text_to_send() {
+    let mut options = check::Options::new("ext");
+    options.selected_text = Some("1+2".into());
+
+    assert_eq!(
+        parse(&args("check ext --selected-text 1+2")),
+        Ok(Command::Check(options))
+    );
+}
+
+#[test]
 fn new_writes_python_in_the_current_directory_unless_told_otherwise() {
     let options = scaffold::Options::new("notes");
     assert_eq!(options.language, scaffold::Language::Python);

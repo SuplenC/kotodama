@@ -10,6 +10,17 @@ menu = [
     { extension = "kotodama", item = "clear-history" },
 ]
 
+# Text highlighted in foot or FeatherPad is read as the menu opens (the
+# guide's "Highlighted text"). These are the defaults, to change and try:
+# `enabled = false` turns it off, `refused = ["calculator"]` keeps the text
+# from the calculator, and `primary_action` is what Enter runs on the row for
+# the text.
+[selected_text]
+enabled = true
+fresh_seconds = 30
+refused = []
+primary_action = "web-search/search"
+
 [aliases]
 ed = { extension = "apps", item = "featherpad" }
 # An Alias for one of the Item's own Actions makes that Action primary.

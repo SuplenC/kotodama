@@ -162,6 +162,10 @@ fn to_extension_messages() -> Vec<ToExtension> {
         ToExtension::Rejected {
             reason: "Item `a` has no Actions".into(),
         },
+        ToExtension::SelectedText {
+            id: 4,
+            text: "  żółw  \n1,234 + 5".into(),
+        },
     ]
 }
 
@@ -422,6 +426,24 @@ fn job_and_status_messages() -> Vec<FromExtension> {
             action: "remove".into(),
             identities: vec![],
         },
+        FromExtension::Readings {
+            selected_text: 4,
+            readings: vec![Reading {
+                item: Item {
+                    id: "sum".into(),
+                    kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
+                    subtitle: Some("1,234 + 5".into()),
+                    ..items()[0].clone()
+                },
+                sort: "maths".into(),
+            }],
+            done: false,
+        },
+        FromExtension::Readings {
+            selected_text: 4,
+            readings: vec![],
+            done: true,
+        },
     ]
 }
 
@@ -439,9 +461,10 @@ fn to_extension_variant(message: &ToExtension) -> usize {
         ToExtension::FilterView { .. } => 6,
         ToExtension::ActionCatalog { .. } => 7,
         ToExtension::Rejected { .. } => 8,
+        ToExtension::SelectedText { .. } => 9,
     }
 }
-const TO_EXTENSION_VARIANTS: usize = 9;
+const TO_EXTENSION_VARIANTS: usize = 10;
 
 fn from_extension_variant(message: &FromExtension) -> usize {
     match message {
@@ -458,12 +481,13 @@ fn from_extension_variant(message: &FromExtension) -> usize {
         FromExtension::WithdrawPick { .. } => 10,
         FromExtension::Status { .. } => 11,
         FromExtension::TargetAction { .. } => 12,
+        FromExtension::Readings { .. } => 13,
     }
 }
-const FROM_EXTENSION_VARIANTS: usize = 13;
+const FROM_EXTENSION_VARIANTS: usize = 14;
 
 fn to_front_end_messages() -> Vec<ToFrontEnd> {
-    [results_messages(), menu_and_view_messages()].concat()
+    [results_messages(), status_messages(), menu_and_view_messages()].concat()
 }
 
 fn results_messages() -> Vec<ToFrontEnd> {
@@ -484,6 +508,7 @@ fn results_messages() -> Vec<ToFrontEnd> {
                     extension: "kubaos".into(),
                     id: "pin-version".into(),
                 }),
+                selected_text: false,
             }],
             scope: None,
         },
@@ -531,7 +556,7 @@ fn path_completions() -> Vec<PathCompletion> {
     ]
 }
 
-fn menu_and_view_messages() -> Vec<ToFrontEnd> {
+fn status_messages() -> Vec<ToFrontEnd> {
     vec![
         ToFrontEnd::Status {
             down: vec!["calculator".into()],
@@ -539,7 +564,21 @@ fn menu_and_view_messages() -> Vec<ToFrontEnd> {
                 about: "extension calculator".into(),
                 message: "its program doesn't exist".into(),
             }],
+            selected_text: None,
         },
+        ToFrontEnd::Status {
+            down: vec![],
+            problems: vec![],
+            selected_text: Some(SelectedTextReaders {
+                sent_to: vec!["calculator".into(), "web-search".into()],
+                refused: vec![],
+            }),
+        },
+    ]
+}
+
+fn menu_and_view_messages() -> Vec<ToFrontEnd> {
+    vec![
         ToFrontEnd::Close,
         ToFrontEnd::ActionFailed {
             message: "no network".into(),
@@ -653,6 +692,7 @@ fn from_front_end_messages() -> Vec<FromFrontEnd> {
             result: ResultRef {
                 extension: "projects".into(),
                 id: "kotodama".into(),
+                selected_text: false,
             },
             shown: 12,
             action: ActionRef {
@@ -689,6 +729,7 @@ fn from_front_end_messages() -> Vec<FromFrontEnd> {
             field: "config".into(),
             text: "~".into(),
         },
+        FromFrontEnd::Hidden,
     ]
 }
 
@@ -731,9 +772,10 @@ fn from_front_end_variant(message: &FromFrontEnd) -> usize {
         FromFrontEnd::Undo { .. } => 10,
         FromFrontEnd::Shown => 11,
         FromFrontEnd::CompletePath { .. } => 12,
+        FromFrontEnd::Hidden => 13,
     }
 }
-const FROM_FRONT_END_VARIANTS: usize = 13;
+const FROM_FRONT_END_VARIANTS: usize = 14;
 
 /// The row the Daemon shows for an Alias whose Item it can't run: the Item
 /// as last seen, with its Actions taken off.
@@ -748,6 +790,7 @@ fn unavailable_row() -> ShownResult {
         alias: Some("ff".into()),
         unavailable: Some("apps isn't running".into()),
         primary: None,
+        selected_text: false,
     }
 }
 
@@ -1163,5 +1206,248 @@ fn config_values_json_cannot_express_are_rejected() {
         WireFormat::Json
             .decode::<ToExtension>(br#"{"config": {"x": 18446744073709551615}}"#)
             .is_err()
+    );
+}
+
+#[test]
+fn the_selected_text_prints_redacted_in_debug_output() {
+    let message = ToExtension::SelectedText {
+        id: 4,
+        text: "+475,237 -331,601".into(),
+    };
+
+    assert_eq!(format!("{message:?}"), "SelectedText { id: 4, text: <redacted> }");
+}
+
+#[test]
+fn a_reading_prints_its_sort_and_nothing_of_its_item() {
+    let reading = Reading {
+        item: Item {
+            id: "sum-of-475,237".into(),
+            kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
+            title: "143,636".into(),
+            subtitle: Some("+475,237 -331,601".into()),
+            keywords: vec!["475,237".into()],
+            ..items()[0].clone()
+        },
+        sort: "maths".into(),
+    };
+    let message = FromExtension::Readings {
+        selected_text: 4,
+        readings: vec![reading.clone()],
+        done: true,
+    };
+
+    let printed = [format!("{reading:?}"), format!("{message:?}"), format!("{message:#?}")];
+
+    assert_eq!(printed[0], r#"Reading { sort: "maths", item: <redacted> }"#);
+    for printed in printed {
+        for secret in ["143,636", "475,237", "sum-of"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+    }
+}
+
+#[test]
+fn a_row_made_from_a_reading_prints_nothing_of_its_item_but_its_kind() {
+    let row = ShownResult {
+        extension: "calculator".into(),
+        item: Item {
+            id: "sum-of-475,237".into(),
+            kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
+            title: "143,636".into(),
+            subtitle: Some("+475,237 -331,601".into()),
+            keywords: vec!["475,237".into()],
+            ..items()[0].clone()
+        },
+        contributed: Vec::new(),
+        highlights: vec![0, 1],
+        alias: None,
+        unavailable: None,
+        primary: None,
+        selected_text: false,
+    };
+    let message = ToFrontEnd::Results {
+        version: 3,
+        results: vec![row.clone()],
+        scope: None,
+    };
+
+    let printed = [format!("{row:?}"), format!("{row:#?}"), format!("{message:?}")];
+
+    for printed in printed {
+        for secret in ["143,636", "475,237", "sum-of"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(printed.contains("calculator.sum"), "{printed}");
+    }
+}
+
+#[test]
+fn a_row_made_from_a_link_reading_prints_its_kinds_name_alone() {
+    let row = ShownResult {
+        extension: "links".into(),
+        item: Item {
+            id: "open".into(),
+            kind: ItemKind::Url {
+                url: "https://example.com/highlighted".into(),
+            },
+            title: "Open link".into(),
+            ..items()[0].clone()
+        },
+        contributed: Vec::new(),
+        highlights: Vec::new(),
+        alias: None,
+        unavailable: None,
+        primary: None,
+        selected_text: false,
+    };
+
+    let printed = [format!("{row:?}"), format!("{row:#?}")];
+
+    for printed in printed {
+        assert!(!printed.contains("example.com"), "{printed}");
+        assert!(printed.contains("url"), "{printed}");
+    }
+}
+
+#[test]
+fn a_run_on_a_reading_prints_nothing_of_its_id() {
+    let message = FromFrontEnd::RunAction {
+        result: ResultRef {
+            extension: "calculator".into(),
+            id: "sum-of-475,237".into(),
+            selected_text: true,
+        },
+        shown: 3,
+        action: ActionRef {
+            extension: "calculator".into(),
+            id: "copy".into(),
+        },
+        arguments: BTreeMap::new(),
+    };
+
+    let printed = [format!("{message:?}"), format!("{message:#?}")];
+
+    for printed in printed {
+        assert!(!printed.contains("475,237"), "{printed}");
+        assert!(printed.contains("calculator"), "{printed}");
+    }
+}
+
+#[test]
+fn a_run_on_another_result_prints_its_id() {
+    let result = ResultRef {
+        extension: "apps".into(),
+        id: "firefox".into(),
+        selected_text: false,
+    };
+
+    assert!(format!("{result:?}").contains(r#"id: "firefox""#));
+}
+
+#[test]
+fn an_item_named_to_its_extension_prints_its_kinds_name_alone() {
+    let run = |id: &str, kind: ItemKind| ToExtension::RunAction {
+        invocation: 7,
+        action: "open".into(),
+        item: ItemRef { id: id.into(), kind },
+        arguments: BTreeMap::new(),
+    };
+    let runs = [
+        (
+            run(
+                "https://example.com/highlighted",
+                ItemKind::Url {
+                    url: "https://example.com/highlighted".into(),
+                },
+            ),
+            "url",
+        ),
+        (
+            run(
+                "/home/user/highlighted.txt",
+                ItemKind::File {
+                    path: "/home/user/highlighted.txt".into(),
+                },
+            ),
+            "file",
+        ),
+        (
+            run(
+                "the-highlighted-text",
+                ItemKind::Text {
+                    text: "the highlighted text".into(),
+                },
+            ),
+            "text",
+        ),
+    ];
+
+    for (run, kind) in runs {
+        let ToExtension::RunAction { item, .. } = &run else {
+            unreachable!();
+        };
+        assert_eq!(
+            format!("{item:?}"),
+            format!("ItemRef {{ kind: {kind:?}, id: <redacted> }}")
+        );
+        for printed in [format!("{run:?}"), format!("{run:#?}")] {
+            assert!(!printed.contains("highlighted"), "{printed}");
+            assert!(printed.contains(kind), "{printed}");
+        }
+    }
+}
+
+#[test]
+fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
+    let item = Item {
+        id: "selected-text".into(),
+        kind: ItemKind::Text {
+            text: "+475,237 -331,601".into(),
+        },
+        title: "+475,237 -331,601".into(),
+        subtitle: Some("+475,237".into()),
+        ..items()[0].clone()
+    };
+    let row = ShownResult {
+        extension: "kotodama".into(),
+        item: item.clone(),
+        contributed: Vec::new(),
+        highlights: Vec::new(),
+        alias: None,
+        unavailable: None,
+        primary: None,
+        selected_text: false,
+    };
+
+    let printed = [format!("{item:?}"), format!("{item:#?}")];
+    let row = format!("{row:?}");
+
+    for printed in printed {
+        assert!(!printed.contains("475,237"), "{printed}");
+        assert!(printed.contains("selected-text"), "{printed}");
+    }
+    assert!(!row.contains("475,237"), "{row}");
+}
+
+#[test]
+fn an_item_of_another_kind_prints_in_full() {
+    let printed = format!("{:?}", items()[0]);
+
+    assert!(printed.contains(r#"title: "Firefox""#), "{printed}");
+    assert!(printed.contains(r#"subtitle: Some("Web browser")"#), "{printed}");
+}
+
+#[test]
+fn a_message_without_the_selected_text_prints_in_full() {
+    let message = ToExtension::FilterView {
+        view: "notes".into(),
+        text: "groceries".into(),
+    };
+
+    assert_eq!(
+        format!("{message:?}"),
+        r#"FilterView { view: "notes", text: "groceries" }"#
     );
 }

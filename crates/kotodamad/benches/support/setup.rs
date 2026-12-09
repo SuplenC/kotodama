@@ -1,6 +1,7 @@
 //! The Daemon as the benches drive it: the corpus Indexed off the keystroke
-//! path, as the real Daemon has it, and a Front end connected. `query.rs` and
-//! `instructions.rs` share it, so both measure the same keystroke.
+//! path, as the real Daemon has it, and a menu connected, which has sent its
+//! first query. `query.rs` and `instructions.rs` share it, so both measure
+//! the same keystroke.
 //!
 //! Time stands still in a Setup: every event happens at the moment it was
 //! made, on a wall clock that reads [`START`] in UTC, or a second later once
@@ -200,6 +201,15 @@ impl Setup {
                 front_end: MENU,
                 sender,
                 disconnect: Box::new(|| {}),
+            },
+            now,
+        );
+        // As a menu does on connecting: until it has searched, it is taken
+        // for a command such as `kotodama check`, and no `open` reaches it.
+        setup.daemon.handle(
+            Event::FromFrontEnd {
+                front_end: MENU,
+                message: FromFrontEnd::Query { text: String::new() },
             },
             now,
         );

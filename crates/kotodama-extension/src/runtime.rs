@@ -13,19 +13,23 @@
 //! # Owns
 //!
 //! The runtime directory, the compositors' sockets in it, and waiting for
-//! something there with an inotify watch and a backoff.
+//! something there with an inotify watch and a backoff, until it turns up
+//! or the waiter is told to stop.
 //!
 //! # Not here
 //!
 //! Connecting to what turned up: Wayland (`crate::wayland`), Hyprland (its
 //! Extension).
 
+use std::convert::Infallible;
 use std::ffi::CString;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd;
+use std::os::fd::BorrowedFd;
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
+use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -92,7 +96,33 @@ pub(crate) fn missing_wayland_display(own: Option<&OsStr>, runtime: Option<&Path
 /// is made, moved in or changed in one of `watched` (directories that don't
 /// exist are left out), or failing that, a while that doubles each time.
 /// `waiting` hears why the first try failed, so the wait is logged once.
-pub fn wait_for<T>(watched: &[&Path], mut attempt: impl FnMut() -> Result<T, String>, waiting: impl FnOnce(&str)) -> T {
+pub fn wait_for<T>(watched: &[&Path], attempt: impl FnMut() -> Result<T, String>, waiting: impl FnOnce(&str)) -> T {
+    let Ok(done) = wait(watched, None::<(BorrowedFd<'_>, Infallible)>, attempt, waiting);
+    done
+}
+
+/// As [`wait_for`], but gives up, with `None`, as soon as `stop` polls
+/// readable or hung up, as the read end of a pipe does once its write end
+/// is closed: between tries, it ends at once.
+pub fn wait_for_until<T>(
+    watched: &[&Path],
+    stop: BorrowedFd<'_>,
+    attempt: impl FnMut() -> Result<T, String>,
+    waiting: impl FnOnce(&str),
+) -> Option<T> {
+    wait(watched, Some((stop, ())), attempt, waiting).ok()
+}
+
+/// The loop of [`wait_for`] and [`wait_for_until`]: `stop`, if any, is
+/// polled between tries, and its value is what the wait ends with once it
+/// fires. With none, the error is a type that has no value, so `wait_for`
+/// needs no case for it.
+fn wait<T, S: Copy>(
+    watched: &[&Path],
+    stop: Option<(BorrowedFd<'_>, S)>,
+    mut attempt: impl FnMut() -> Result<T, String>,
+    waiting: impl FnOnce(&str),
+) -> Result<T, S> {
     let mut waiting = Some(waiting);
     let mut backoff = MIN_BACKOFF;
     loop {
@@ -100,26 +130,59 @@ pub fn wait_for<T>(watched: &[&Path], mut attempt: impl FnMut() -> Result<T, Str
         // wait.
         let watch = Changes::watch(watched);
         match attempt() {
-            Ok(done) => return done,
+            Ok(done) => return Ok(done),
             Err(err) => {
                 if let Some(waiting) = waiting.take() {
                     waiting(&err);
                 }
             }
         }
-        let changed = if let Some(watch) = watch {
-            watch.wait(backoff)
-        } else {
-            std::thread::sleep(backoff);
-            false
-        };
         // After a change, what turned up may need a moment more, such as a
         // socket made just before its compositor listens on it.
-        backoff = if changed {
-            MIN_BACKOFF
-        } else {
-            (backoff * 2).min(MAX_BACKOFF)
+        backoff = match pause(watch.as_ref(), stop.map(|(fd, _)| fd), backoff) {
+            Woke::Changed => MIN_BACKOFF,
+            Woke::TimedOut => (backoff * 2).min(MAX_BACKOFF),
+            Woke::Stopped => {
+                if let Some((_, stopped)) = stop {
+                    return Err(stopped);
+                }
+                backoff
+            }
         };
+    }
+}
+
+/// What ended a pause between tries.
+enum Woke {
+    Changed,
+    TimedOut,
+    Stopped,
+}
+
+/// Waits until `watch` sees a change, `stop` fires, or `timeout`; with
+/// neither, sleeps.
+fn pause(watch: Option<&Changes>, stop: Option<BorrowedFd<'_>>, timeout: Duration) -> Woke {
+    let entry = |fd: Option<RawFd>| libc::pollfd {
+        fd: fd.unwrap_or(-1),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut fds = [
+        entry(watch.map(|watch| watch.0.as_raw_fd())),
+        entry(stop.map(|stop| stop.as_raw_fd())),
+    ];
+    let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: two valid pollfds, for the length given; poll skips one whose
+    // fd is negative.
+    if unsafe { libc::poll(fds.as_mut_ptr(), 2, millis) } <= 0 {
+        return Woke::TimedOut;
+    }
+    if fds[1].revents != 0 {
+        Woke::Stopped
+    } else if fds[0].revents != 0 {
+        Woke::Changed
+    } else {
+        Woke::TimedOut
     }
 }
 
@@ -146,18 +209,6 @@ impl Changes {
             any |= unsafe { libc::inotify_add_watch(fd, path.as_ptr(), mask) } >= 0;
         }
         any.then_some(changes)
-    }
-
-    /// Waits until something changes, or `timeout`. True if something did.
-    fn wait(&self, timeout: Duration) -> bool {
-        let mut poll = libc::pollfd {
-            fd: self.0.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
-        // SAFETY: one valid pollfd, for the length given.
-        unsafe { libc::poll(&raw mut poll, 1, millis) > 0 }
     }
 }
 

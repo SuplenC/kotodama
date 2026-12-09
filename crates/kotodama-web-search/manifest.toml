@@ -28,3 +28,34 @@ triggers = [
 ]
 # 0, so it may mark the address as the answer; it does no slow work.
 debounce_ms = 0
+
+# The Selected text it reads: one address, one email address, or one
+# absolute or home path, alone on its line. Prose matches none, so the
+# Extension is never sent it.
+[selected_text]
+patterns = [
+    '(?i)^\s*(https?://\S+|localhost:\S+|[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+(:\d+)?([/?#]\S*)?)\s*$',
+    '(?i)^\s*(mailto:)?[a-z0-9._+-]+@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+\s*$',
+    '^\s*~?/\S*\s*$',
+]
+
+# On the menu's row for the Selected text, and any other plain text. The
+# plain row is found by these keywords alone. `search` is what Enter runs
+# there unless the config's `[selected_text] primary_action` names another.
+[[contributed_actions]]
+kind = "text"
+id = "search"
+title = "Search the Web"
+keywords = ["search", "web"]
+
+[[contributed_actions]]
+kind = "text"
+id = "translate"
+title = "Translate"
+keywords = ["translate"]
+
+[[contributed_actions]]
+kind = "text"
+id = "define"
+title = "Define"
+keywords = ["define", "dictionary", "meaning"]

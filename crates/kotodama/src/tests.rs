@@ -81,6 +81,7 @@ fn the_answer_is_how_many_menus_the_daemon_reached() {
             .send(&ToFrontEnd::Status {
                 down: Vec::new(),
                 problems: Vec::new(),
+                selected_text: None,
             })
             .unwrap();
         daemon.send(&ToFrontEnd::Reached { menus: 1 }).unwrap();

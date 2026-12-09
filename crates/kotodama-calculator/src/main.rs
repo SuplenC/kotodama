@@ -1,7 +1,10 @@
 //! The calculator Bundled extension: answers Live queries that look like
 //! math, or that follow its `=` prefix, with one Result marked as the
 //! answer, which the Daemon puts in the top row. Its primary Action copies
-//! the result; the second copies `expression = result`.
+//! the result; the second copies `expression = result`. It also reads the
+//! Selected text its Manifest's patterns send: an expression, a list of
+//! numbers or a unix timestamp, as one Reading whose Actions copy or paste
+//! the result.
 //!
 //! ```toml
 //! [extensions.calculator]
@@ -22,7 +25,8 @@
 //!
 //! # Owns
 //!
-//! - The protocol loop: Live queries, their cancelling, and Actions.
+//! - The protocol loop: Live queries, their cancelling, the Selected text, and Actions.
+//! - What the Actions on the latest Reading copy, and nothing of the text it was read from.
 //! - The settings above.
 //! - When the cached rates are read and when they are fetched, on a thread of their own, and the
 //!   Live query left waiting for them.
@@ -51,7 +55,9 @@ use kotodama_calculator::Calculator;
 use kotodama_calculator::DecimalSeparator;
 use kotodama_calculator::Evaluation;
 use kotodama_calculator::NamedDate;
+use kotodama_calculator::READING_KIND;
 use kotodama_calculator::Rates;
+use kotodama_calculator::Recognised;
 use kotodama_calculator::rates;
 use kotodama_calculator::rates::FetchError;
 use kotodama_extension::Connection;
@@ -60,6 +66,7 @@ use kotodama_extension::STACK_SIZE;
 use kotodama_extension::Writer;
 use kotodama_extension::config;
 use kotodama_extension::dirs;
+use kotodama_extension::readings::Kept;
 use kotodama_protocol::Clipboard;
 use kotodama_protocol::FromExtension;
 use kotodama_protocol::Outcome;
@@ -87,6 +94,9 @@ enum RunError {
     Gone(String),
     #[error("the calculator has no Action `{0}`")]
     NoAction(String),
+    /// The Reading is of an earlier opening, or an Action has run on it.
+    #[error("that result is no longer on offer")]
+    ReadingGone,
 }
 
 impl RunError {
@@ -138,7 +148,9 @@ fn run() -> Result<(), kotodama_protocol::Error> {
         events,
         exchange: Exchange::default(),
         waiting: None,
+        waiting_reading: None,
         last: None,
+        kept: Kept::default(),
     };
     for event in received {
         match event {
@@ -240,6 +252,13 @@ struct Waiting {
     routed: bool,
 }
 
+/// A Selected text waiting for exchange rates. It is the one place the
+/// text is held after it arrives, until the fetch ends.
+struct WaitingReading {
+    id: u64,
+    text: String,
+}
+
 /// The running Extension: the calculator, and the state around it.
 struct Extension {
     writer: Writer,
@@ -252,8 +271,12 @@ struct Extension {
     exchange: Exchange,
     /// The Live query waiting for rates. Any newer Live query sets it aside.
     waiting: Option<Waiting>,
+    /// The Selected text waiting for rates. The next one sets it aside.
+    waiting_reading: Option<WaitingReading>,
     /// The last answer sent, which an Action most likely runs on.
     last: Option<Answer>,
+    /// What the Actions on the latest opening's Reading do.
+    kept: Kept,
 }
 
 impl Extension {
@@ -278,18 +301,26 @@ impl Extension {
                 }
                 Ok(())
             }
+            ToExtension::SelectedText { id, text } => {
+                self.kept.forget();
+                self.waiting_reading = None;
+                self.read(id, text)
+            }
             ToExtension::RunAction {
                 invocation,
                 action,
                 item,
                 ..
             } => {
-                let outcome = match self.run(&item.id, &action) {
-                    Ok(text) => Outcome::Copy(Clipboard::Text(text)),
-                    Err(err) => Outcome::Failed {
-                        message: err.to_string(),
-                    },
+                let outcome = if item.kind.name() == READING_KIND {
+                    self.kept.take(&item.id, &action).ok_or(RunError::ReadingGone)
+                } else {
+                    self.run(&item.id, &action)
+                        .map(|text| Outcome::Copy(Clipboard::Text(text)))
                 };
+                let outcome = outcome.unwrap_or_else(|err| Outcome::Failed {
+                    message: err.to_string(),
+                });
                 self.writer.send(&FromExtension::ActionDone { invocation, outcome })
             }
             _ => Ok(()),
@@ -321,6 +352,41 @@ impl Extension {
         self.writer.send(&FromExtension::LiveResults {
             live_query: id,
             results,
+            done: true,
+        })
+    }
+
+    /// Answers the Selected text of the opening `id` with its Reading, if it
+    /// has one, and keeps what the Reading's Actions copy; or leaves it
+    /// waiting for exchange rates. The text is dropped once answered.
+    fn read(&mut self, id: u64, text: String) -> Result<(), kotodama_protocol::Error> {
+        let asked = self.rates.asked();
+        let mut recognised = self.calculator.read(&text, &Zoned::now());
+        if self.rates.asked() != asked {
+            self.want_rates();
+            if matches!(recognised, Recognised::NeedsRates) && self.rates.is_loaded() {
+                recognised = self.calculator.read(&text, &Zoned::now());
+            }
+        }
+        let readings = match recognised {
+            Recognised::Reading(reading) => {
+                let reading_id = reading.id(id);
+                self.kept.result(reading_id.clone(), reading.result.clone());
+                for more in &reading.more {
+                    let copy = Outcome::Copy(Clipboard::Text(more.value.clone()));
+                    self.kept.keep(reading_id.clone(), more.action, copy);
+                }
+                vec![reading.to_protocol(id)]
+            }
+            Recognised::NeedsRates if self.exchange.fetching => {
+                self.waiting_reading = Some(WaitingReading { id, text });
+                return Ok(());
+            }
+            Recognised::NeedsRates | Recognised::Nothing => Vec::new(),
+        };
+        self.writer.send(&FromExtension::Readings {
+            selected_text: id,
+            readings,
             done: true,
         })
     }
@@ -361,7 +427,8 @@ impl Extension {
     }
 
     /// A fetch finished: converts with its rates, or waits [`RETRY`] before
-    /// the next, and answers the Live query left waiting.
+    /// the next, and answers the Live query and the Selected text left
+    /// waiting.
     fn fetched(&mut self, fetched: Result<rates::Table, FetchError>) -> Result<(), kotodama_protocol::Error> {
         self.exchange.fetching = false;
         match fetched {
@@ -374,6 +441,9 @@ impl Extension {
                 kotodama_extension::log!("{}", Chain(&err));
                 self.exchange.failed = Some(Instant::now());
             }
+        }
+        if let Some(WaitingReading { id, text }) = self.waiting_reading.take() {
+            self.read(id, text)?;
         }
         match self.waiting.take() {
             Some(Waiting { id, query, routed }) => self.answer(id, query, routed),

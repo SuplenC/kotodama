@@ -33,3 +33,398 @@ fn the_keymap_names_unicode_keysyms_and_return_for_newline() {
     assert!(xkb.contains("key <K2> {[Return]};"), "{xkb}");
     assert!(xkb.contains("maximum = 11;"), "{xkb}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_connection_that_cant_be_used_is_tried_again_ever_later_up_to_half_a_minute() {
+    use super::linux::retry_after;
+
+    let ms = Duration::from_millis;
+
+    assert_eq!(retry_after(0), Duration::ZERO);
+    assert_eq!(retry_after(1), ms(100));
+    assert_eq!(retry_after(2), ms(200));
+    assert_eq!(retry_after(9), Duration::from_secs(25) + ms(600));
+    assert_eq!(retry_after(10), Duration::from_secs(30));
+    assert_eq!(retry_after(u32::MAX), Duration::from_secs(30));
+}
+
+/// The desktop thread against a compositor faked in the test's process.
+#[cfg(target_os = "linux")]
+mod primary_selection {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::MutexGuard;
+    use std::sync::PoisonError;
+    use std::sync::mpsc;
+    use std::sync::mpsc::Receiver;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    use kotodama_extension::testing::compositor::Compositor;
+    use kotodama_extension::testing::compositor::Source;
+    use kotodama_extension::wayland::Display;
+    use kotodama_protocol::Clipboard;
+    use tempfile::TempDir;
+
+    use super::super::Wayland;
+    use crate::daemon::Desktop;
+    use crate::daemon::Event;
+    use crate::daemon::Output;
+    use crate::selected_text::Changes;
+    use crate::selected_text::MAX_BYTES;
+    use crate::selected_text::WAIT;
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+    /// How long a test gives the desktop thread to do what it must not.
+    const A_WHILE: Duration = Duration::from_millis(500);
+    const TEXT: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
+
+    /// Held by each test here that watches the primary selection, from
+    /// before it watches until its desktop is gone. Those start the only
+    /// `wayland-wait` threads in this process, so a test that holds it tells
+    /// the one its desktop starts from those of the tests before it.
+    static WATCHING: Mutex<()> = Mutex::new(());
+
+    fn watch_alone() -> MutexGuard<'static, ()> {
+        WATCHING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    struct Desk {
+        _dir: TempDir,
+        compositor: Compositor,
+        wayland: Wayland,
+        events: Receiver<Event>,
+        changes: Arc<Changes>,
+        /// Last, so it is let go once the desktop is gone.
+        _alone: MutexGuard<'static, ()>,
+    }
+
+    /// The desktop thread watching the primary selection of a faked
+    /// compositor that holds `standing`, once it has bound data-control.
+    fn watching(standing: Option<Source>) -> Desk {
+        let alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let compositor = Compositor::start(dir.path().join("wayland-test"));
+        if let Some(source) = standing {
+            compositor.set_primary(source);
+        }
+        let (events_tx, events) = mpsc::channel();
+        let mut wayland = Wayland::on(compositor.display(), events_tx);
+        let changes = Arc::new(Changes::new(Instant::now()));
+        wayland.watch_selection(Some(Arc::clone(&changes)));
+        compositor.wait_for_devices(1);
+        Desk {
+            _dir: dir,
+            compositor,
+            wayland,
+            events,
+            changes,
+            _alone: alone,
+        }
+    }
+
+    impl Desk {
+        /// Waits until the desktop thread has noted a change.
+        fn wait_for_change(&self) -> Instant {
+            let until = Instant::now() + PATIENCE;
+            loop {
+                if let Some(at) = self.changes.last() {
+                    return at;
+                }
+                assert!(Instant::now() < until, "no change was noted");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// Asks for the text held, and returns the answer and how long it
+        /// took.
+        fn read(&mut self, id: u64) -> (Option<String>, Duration) {
+            let asked = Instant::now();
+            self.wayland.read_selection(id, asked + WAIT);
+            match self.events.recv_timeout(PATIENCE).expect("the desktop thread answers") {
+                Event::SelectedText { id: answered, text } => {
+                    assert_eq!(answered, id);
+                    (text.map(|text| text.as_str().to_owned()), asked.elapsed())
+                }
+                other => panic!("not an answer: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_primary_selection_standing_when_data_control_binds_is_no_change() {
+        let desk = watching(Some(Source::new(TEXT, "hours old")));
+
+        desk.compositor.wait_for_destroyed(1);
+
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_change_is_noted_at_its_last_announcement_and_never_read() {
+        let desk = watching(None);
+
+        desk.compositor.set_primary(Source::new(TEXT, "h"));
+        desk.compositor.set_primary(Source::new(TEXT, "hel"));
+        let last = Instant::now();
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.compositor.wait_for_destroyed(2);
+
+        assert!(desk.wait_for_change() >= last);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_sensitive_offer_or_one_without_text_is_no_selected_text() {
+        let desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.compositor
+            .set_primary(Source::new(&["text/plain", "x-kde-passwordManagerHint"], "hunter2"));
+        desk.compositor.wait_for_destroyed(2);
+        assert_eq!(desk.changes.last(), None);
+
+        desk.compositor.set_primary(Source::new(&["image/png"], "png"));
+        desk.compositor.wait_for_destroyed(3);
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cleared_primary_selection_is_no_selected_text() {
+        let desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.compositor.clear_primary();
+        desk.compositor.wait_for_destroyed(1);
+
+        assert_eq!(desk.changes.last(), None);
+    }
+
+    #[test]
+    fn a_read_gets_the_text_in_the_best_text_type_and_the_offer_stays() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "  475,237 - 331,601\n"));
+        desk.wait_for_change();
+
+        assert_eq!(desk.read(7).0.as_deref(), Some("  475,237 - 331,601\n"));
+        assert_eq!(desk.read(8).0.as_deref(), Some("  475,237 - 331,601\n"));
+        assert_eq!(desk.compositor.receives(), ["text/plain;charset=utf-8"; 2]);
+        assert_eq!(desk.compositor.destroyed(), 0);
+    }
+
+    #[test]
+    fn a_source_slower_than_the_deadline_loses_its_turn() {
+        let mut desk = watching(None);
+        desk.compositor
+            .set_primary(Source::new(TEXT, "slow").after(Duration::from_secs(2)));
+        desk.wait_for_change();
+
+        let (text, took) = desk.read(1);
+
+        assert_eq!(text, None);
+        assert!(took < Duration::from_secs(1), "the read took {took:?}");
+    }
+
+    #[test]
+    fn text_over_64_kib_is_no_selected_text() {
+        let mut desk = watching(None);
+        desk.compositor
+            .set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES + 1]));
+        desk.wait_for_change();
+        assert_eq!(desk.read(1).0, None);
+
+        desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES]));
+        desk.compositor.wait_for_destroyed(1);
+        assert_eq!(desk.read(2).0.map(|text| text.len()), Some(MAX_BYTES));
+    }
+
+    #[test]
+    fn empty_whitespace_or_text_that_isnt_utf8_is_no_selected_text() {
+        let mut desk = watching(None);
+        for (n, data) in [&b""[..], b" \n\t", b"caf\xe9"].into_iter().enumerate() {
+            desk.compositor.set_primary(Source::new(TEXT, data));
+            desk.compositor.wait_for_destroyed(n);
+            desk.wait_for_change();
+
+            assert_eq!(desk.read(n as u64).0, None);
+        }
+    }
+
+    #[test]
+    fn a_read_with_nothing_held_answers_at_once() {
+        let mut desk = watching(None);
+
+        let (text, took) = desk.read(1);
+
+        assert_eq!(text, None);
+        assert!(took < WAIT, "the read took {took:?}");
+    }
+
+    #[test]
+    fn once_watching_stops_nothing_is_noted_or_held() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.wayland.watch_selection(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello again"));
+        desk.compositor.wait_for_destroyed(2);
+
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.read(1).0, None);
+    }
+
+    #[test]
+    fn a_paste_with_no_virtual_keyboard_leaves_the_clipboard_and_the_connection_alone() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        desk.wait_for_change();
+
+        desk.wayland.output(Output::Paste(Clipboard::Text("pasted".into())));
+        let (text, _) = desk.read(1);
+
+        assert_eq!(desk.compositor.selections(), 0);
+        assert_eq!(text.as_deref(), Some("hello"));
+        assert_eq!(desk.compositor.clients(), 1);
+    }
+
+    #[test]
+    fn a_compositor_the_thread_cant_use_is_tried_again_after_a_while() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let compositor = Compositor::start_without_seat(dir.path().join("wayland-test"));
+        let (events, _answers) = mpsc::channel();
+        let mut wayland = Wayland::on(compositor.display(), events);
+
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        std::thread::sleep(A_WHILE);
+
+        let tries = compositor.clients();
+        assert!((1..10).contains(&tries), "{tries} connections");
+    }
+
+    #[test]
+    fn a_client_a_request_set_up_and_lost_is_waited_for_again_without_the_backoff() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let seatless = Compositor::start_without_seat(socket.clone());
+        let (events, answers) = mpsc::channel();
+        let mut wayland = Wayland::on(seatless.display(), events);
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // Six connections it couldn't use put the next wait 3.2 s off.
+        seatless.wait_for_gone(6);
+        drop(seatless);
+        let compositor = Compositor::start(socket.clone());
+        wayland.output(Output::Copy(Clipboard::Text("copied".into())));
+        // Answered once the copy is done, on the client the copy set up.
+        wayland.read_selection(1, Instant::now() + WAIT);
+        answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        assert_eq!(compositor.selections(), 1);
+
+        drop(compositor);
+        let compositor = Compositor::start(socket);
+
+        let until = Instant::now() + Duration::from_secs(3);
+        while compositor.devices() == 0 {
+            assert!(Instant::now() < until, "the wait waited out the backoff");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn dropping_the_desktop_ends_its_thread_and_its_connection() {
+        let Desk {
+            _dir,
+            compositor,
+            wayland,
+            _alone,
+            ..
+        } = watching(None);
+
+        drop(wayland);
+
+        compositor.wait_for_gone(1);
+    }
+
+    /// The threads of this process that wait for the compositor, by id.
+    fn waiting_threads() -> BTreeSet<OsString> {
+        (std::fs::read_dir("/proc/self/task").unwrap().flatten())
+            .map(|task| task.file_name())
+            .filter(waits)
+            .collect()
+    }
+
+    /// Whether the thread `id` of this process waits for the compositor.
+    fn waits(id: &OsString) -> bool {
+        let comm = std::path::Path::new("/proc/self/task").join(id).join("comm");
+        std::fs::read_to_string(comm).is_ok_and(|comm| comm.trim() == "wayland-wait")
+    }
+
+    #[test]
+    fn dropping_the_desktop_ends_its_wait_for_a_compositor_that_never_comes() {
+        let _alone = watch_alone();
+        let before = waiting_threads();
+        let dir = tempfile::tempdir().unwrap();
+        let (events, answers) = mpsc::channel();
+        let mut wayland = Wayland::on(
+            Display::new(Some(dir.path().join("wayland-test").into_os_string()), None),
+            events,
+        );
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // The thread starts waiting on its next turn, which the second read
+        // is handled on.
+        for id in 1..=2 {
+            wayland.read_selection(id, Instant::now() + WAIT);
+            answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        }
+        // A thread takes its name once it runs, which may be a moment after
+        // it is started.
+        let until = Instant::now() + PATIENCE;
+        let own = loop {
+            let own: Vec<OsString> = waiting_threads().difference(&before).cloned().collect();
+            if !own.is_empty() || Instant::now() >= until {
+                break own;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(own.len(), 1, "{own:?}");
+
+        drop(wayland);
+
+        let until = Instant::now() + PATIENCE;
+        while own.iter().any(waits) {
+            assert!(Instant::now() < until, "the wait for the compositor goes on");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_wait_for_the_compositor_given_up_never_connects() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let (events, answers) = mpsc::channel();
+        let mut wayland = Wayland::on(Display::new(Some(socket.clone().into_os_string()), None), events);
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // The thread starts waiting on its next turn, which the second read
+        // is handled on.
+        for id in 1..=2 {
+            wayland.read_selection(id, Instant::now() + WAIT);
+            answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        }
+        wayland.watch_selection(None);
+
+        let compositor = Compositor::start(socket);
+        std::thread::sleep(A_WHILE);
+
+        assert_eq!(compositor.devices(), 0);
+    }
+}

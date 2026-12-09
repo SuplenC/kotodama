@@ -31,6 +31,7 @@ use kotodamad::discovery::Found;
 use kotodamad::engine::DesktopSettings;
 use kotodamad::history::History;
 use kotodamad::history::Store;
+use kotodamad::selected_text::Changes;
 use kotodamad::usage::Entry;
 
 /// The runs started and stopped, and what each run started was told to run.
@@ -56,14 +57,18 @@ impl Launcher for Launches {
 pub const OUTBOX: usize = 64;
 
 /// What the Daemon typed or pasted, the programs it started, the desktop
-/// notifications it sent, as summary and body, and the desktop settings it
-/// gave.
+/// notifications it sent, as summary and body, the desktop settings it
+/// gave, where it has the primary selection's changes noted while it
+/// watches them, and the reads of the Selected text it asked for, each by
+/// its id and deadline.
 #[derive(Clone, Default)]
 pub struct Outputs(
     pub Rc<RefCell<Vec<Output>>>,
     pub Rc<RefCell<Vec<Vec<String>>>>,
     pub Rc<RefCell<Vec<(String, String)>>>,
     pub Rc<RefCell<Vec<DesktopSettings>>>,
+    pub Rc<RefCell<Option<Arc<Changes>>>>,
+    pub Rc<RefCell<Vec<(u64, Instant)>>>,
 );
 
 impl Desktop for Outputs {
@@ -80,6 +85,14 @@ impl Desktop for Outputs {
 
     fn notify(&mut self, summary: String, body: String) {
         self.2.borrow_mut().push((summary, body));
+    }
+
+    fn watch_selection(&mut self, changes: Option<Arc<Changes>>) {
+        *self.4.borrow_mut() = changes;
+    }
+
+    fn read_selection(&mut self, id: u64, deadline: Instant) {
+        self.5.borrow_mut().push((id, deadline));
     }
 }
 
@@ -303,6 +316,14 @@ impl Harness {
         self.front_end_with_room(OUTBOX)
     }
 
+    /// A menu: a Front end that searched the Empty query as it connected,
+    /// as every menu does, which `kotodama open` and `toggle` may go to.
+    pub fn menu(&mut self) -> FrontEnd {
+        let menu = self.front_end();
+        self.query(&menu, "");
+        menu
+    }
+
     /// A Front end with room for only `room` messages it hasn't read.
     pub fn front_end_with_room(&mut self, room: usize) -> FrontEnd {
         self.greeted_front_end(room).0
@@ -380,6 +401,7 @@ pub fn run(h: &mut Harness, ui: &FrontEnd, owner: &str, id: &str, by: &str, acti
             result: ResultRef {
                 extension: owner.into(),
                 id: id.into(),
+                selected_text: false,
             },
             shown: ui.shown.get(),
             action: ActionRef {

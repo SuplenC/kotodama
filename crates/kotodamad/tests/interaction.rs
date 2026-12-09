@@ -913,6 +913,7 @@ fn arguments_the_front_end_gives_win_over_the_typed_ones() {
             result: ResultRef {
                 extension: "tools".into(),
                 id: "go".into(),
+                selected_text: false,
             },
             shown: ui.shown.get(),
             action: ActionRef {
@@ -943,6 +944,7 @@ fn an_empty_argument_from_the_front_end_is_taken_from_the_query() {
             result: ResultRef {
                 extension: "tools".into(),
                 id: "go".into(),
+                selected_text: false,
             },
             shown: ui.shown.get(),
             action: ActionRef {

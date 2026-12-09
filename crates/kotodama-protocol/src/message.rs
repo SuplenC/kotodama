@@ -6,8 +6,8 @@
 //!
 //! # Owns
 //!
-//! - [`ToExtension`], [`FromExtension`], and what they carry: [`LiveResult`], [`Outcome`],
-//!   [`Clipboard`], [`CatalogEntry`].
+//! - [`ToExtension`], [`FromExtension`], and what they carry: [`LiveResult`], [`Reading`] and
+//!   [`READING_SORTS`], [`Outcome`], [`Clipboard`], [`CatalogEntry`].
 //!
 //! # Not here
 //!
@@ -15,6 +15,7 @@
 //!   `front_end.rs`.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -30,7 +31,10 @@ use crate::Table;
 use crate::View;
 
 /// From the Daemon to an Extension.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the text of a [`ToExtension::SelectedText`] as
+/// `<redacted>`, so the Selected text never reaches a log.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToExtension {
     /// The Extension's own `[extensions.<name>]` config table, sent right after
@@ -86,6 +90,66 @@ pub enum ToExtension {
     /// dropped, and the connection goes on. Nothing answers it: an
     /// Extension logs it, and one that ignores it loses nothing.
     Rejected { reason: String },
+    /// The Selected text, as the menu opens: what the user highlighted in
+    /// another window. Sent once per opening, only to an Extension whose
+    /// Manifest's `[selected_text]` patterns match it. Answer with
+    /// [`FromExtension::Readings`] naming `id`, and hold none of the text
+    /// once answered: only what a Reading's Actions need, until one runs,
+    /// the next Selected text comes, or ten minutes of real time pass,
+    /// suspend included.
+    SelectedText {
+        /// Names this opening in the Readings that answer it.
+        id: u64,
+        /// The text whole: at most 64 kB, never only whitespace.
+        text: String,
+    },
+}
+
+impl fmt::Debug for ToExtension {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ToExtension::Config(table) => f.debug_tuple("Config").field(table).finish(),
+            ToExtension::LiveQuery { id, query, prefix } => f
+                .debug_struct("LiveQuery")
+                .field("id", id)
+                .field("query", query)
+                .field("prefix", prefix)
+                .finish(),
+            ToExtension::CancelLiveQuery { id } => f.debug_struct("CancelLiveQuery").field("id", id).finish(),
+            ToExtension::RunAction {
+                invocation,
+                action,
+                item,
+                arguments,
+            } => f
+                .debug_struct("RunAction")
+                .field("invocation", invocation)
+                .field("action", action)
+                .field("item", item)
+                .field("arguments", arguments)
+                .finish(),
+            ToExtension::SubmitForm { view, values } => f
+                .debug_struct("SubmitForm")
+                .field("view", view)
+                .field("values", values)
+                .finish(),
+            ToExtension::ViewPopped { view } => f.debug_struct("ViewPopped").field("view", view).finish(),
+            ToExtension::FilterView { view, text } => f
+                .debug_struct("FilterView")
+                .field("view", view)
+                .field("text", text)
+                .finish(),
+            ToExtension::ActionCatalog { entries } => {
+                f.debug_struct("ActionCatalog").field("entries", entries).finish()
+            }
+            ToExtension::Rejected { reason } => f.debug_struct("Rejected").field("reason", reason).finish(),
+            ToExtension::SelectedText { id, .. } => f
+                .debug_struct("SelectedText")
+                .field("id", id)
+                .field("text", &format_args!("<redacted>"))
+                .finish(),
+        }
+    }
 }
 
 /// From an Extension to the Daemon.
@@ -156,6 +220,18 @@ pub enum FromExtension {
     /// withdraws the Action from every Result. The sets last while the
     /// Extension runs.
     TargetAction { action: String, identities: Vec<String> },
+    /// What the Extension recognised in the Selected text, streamed in as
+    /// many batches as it likes. The menu waits for `done`, for 30 ms at
+    /// most, before it opens, so the last batch says so even when it holds
+    /// nothing; a Reading that comes later shows as a Late Result.
+    Readings {
+        /// The `id` of the [`ToExtension::SelectedText`] these answer.
+        selected_text: u64,
+        readings: Vec<Reading>,
+        /// No more Readings will follow for this text.
+        #[serde(default)]
+        done: bool,
+    },
 }
 
 /// One Live query result.
@@ -175,6 +251,49 @@ pub struct LiveResult {
     #[serde(default)]
     pub answer: bool,
 }
+
+/// One Reading of the Selected text: what the Extension recognised in it,
+/// shown as a Result.
+///
+/// Its `Debug` prints the sort alone, and `<redacted>` for the Item: its
+/// title is a result worked out from the Selected text, and its subtitle
+/// and id may hold the text itself.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    /// The Result: its title is the result, such as `143,636`, and its
+    /// subtitle what it was read from. Its primary Action copies the result,
+    /// with "Paste result" after it, unless the Reading opens something, as
+    /// a link does.
+    pub item: Item,
+    /// What sort of thing it recognised, such as `maths`: one of
+    /// [`READING_SORTS`], or another lowercase name, which ranks after them.
+    /// The History keeps which sort the user picks, and never the text.
+    pub sort: String,
+}
+
+impl fmt::Debug for Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reading")
+            .field("sort", &self.sort)
+            .field("item", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
+/// The sorts of [`Reading`] the menu knows, most specific first: of the
+/// Readings of one Selected text, the more specific shows higher, until the
+/// user's picks say otherwise.
+pub const READING_SORTS: [&str; 9] = [
+    "link",
+    "email",
+    "path",
+    "colour",
+    "json",
+    "git",
+    "timestamp",
+    "date",
+    "maths",
+];
 
 /// How an Action finished.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

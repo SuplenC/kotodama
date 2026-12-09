@@ -66,7 +66,8 @@ Runs one of the Extension's Actions on an Item: its own, or another Extension's 
       "desktop_id": null,
       "path": "/a/project",
       "address": null,
-      "url": null
+      "url": null,
+      "text": null
     },
     "arguments": {
       "version": "1.23"
@@ -166,6 +167,19 @@ The Daemon refused something the Extension sent, and says why in words for its a
 }
 ```
 
+### `selected_text`
+
+The Selected text, as the menu opens, for an Extension whose Manifest's `[selected_text]` patterns match it. Answer with `readings` naming the same `id`. Hold none of the text once answered, only what a Reading's Actions need, until one runs, the next `selected_text` comes, or ten minutes of real time pass, suspend included.
+
+```json
+{
+  "selected_text": {
+    "id": 6,
+    "text": "+475,237 -331,601"
+  }
+}
+```
+
 ## From an Extension to the Daemon: `FromExtension`
 
 What an Extension writes. An optional field can be left out; [extensions.md](extensions.md) says which fields each message needs.
@@ -223,7 +237,8 @@ Indexes Items. An Item whose id was sent before replaces the old one, which is h
         "weak_keywords": [
           "org.mozilla.firefox"
         ],
-        "yields": true
+        "yields": true,
+        "text": null
       }
     ]
   }
@@ -300,7 +315,8 @@ Results for Live query `live_query`, in as many batches as you like; `done` says
           "weak_keywords": [
             "org.mozilla.firefox"
           ],
-          "yields": true
+          "yields": true,
+          "text": null
         },
         "score": 0.75,
         "answer": true
@@ -454,6 +470,123 @@ Offers the Contributed action `action`, declared with `targeted = true` in the M
       "app:firefox.desktop",
       "app:gimp.desktop"
     ]
+  }
+}
+```
+
+### `readings`
+
+Answers `selected_text` with the same id: Readings, in as many batches as you like, each an Item and the `sort` of what it recognised. Mark the last `done`, even with none, as the menu waits for it before it opens, for 30 ms at most.
+
+```json
+{
+  "readings": {
+    "selected_text": 6,
+    "readings": [
+      {
+        "item": {
+          "id": "id",
+          "kind": "calculator.sum",
+          "desktop_id": null,
+          "path": null,
+          "address": null,
+          "url": null,
+          "identity": "app:firefox.desktop",
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "icon": "icon",
+          "names": [
+            "go"
+          ],
+          "keywords": [
+            "browser"
+          ],
+          "actions": [
+            {
+              "id": "open",
+              "title": "Open",
+              "shortcut": "ctrl+o",
+              "arguments": [
+                {
+                  "name": "version",
+                  "placeholder": "1.23",
+                  "optional": true,
+                  "kind": "file",
+                  "accept": [
+                    "conf"
+                  ]
+                }
+              ],
+              "confirm": true,
+              "keywords": [
+                "launch"
+              ],
+              "role": "destructive"
+            }
+          ],
+          "hidden": true,
+          "app_only": true,
+          "weak_keywords": [
+            "org.mozilla.firefox"
+          ],
+          "yields": true,
+          "text": null
+        },
+        "sort": "maths"
+      },
+      {
+        "item": {
+          "id": "id",
+          "kind": "text",
+          "desktop_id": null,
+          "path": null,
+          "address": null,
+          "url": null,
+          "identity": "app:firefox.desktop",
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "icon": "icon",
+          "names": [
+            "go"
+          ],
+          "keywords": [
+            "browser"
+          ],
+          "actions": [
+            {
+              "id": "open",
+              "title": "Open",
+              "shortcut": "ctrl+o",
+              "arguments": [
+                {
+                  "name": "version",
+                  "placeholder": "1.23",
+                  "optional": true,
+                  "kind": "file",
+                  "accept": [
+                    "conf"
+                  ]
+                }
+              ],
+              "confirm": true,
+              "keywords": [
+                "launch"
+              ],
+              "role": "destructive"
+            }
+          ],
+          "hidden": true,
+          "app_only": true,
+          "weak_keywords": [
+            "org.mozilla.firefox"
+          ],
+          "yields": true,
+          "text": "+475,237 -331,601"
+        },
+        "sort": "json"
+      }
+    ],
+    "done": true
   }
 }
 ```
@@ -624,7 +757,8 @@ An application, by its desktop file id.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -678,7 +812,8 @@ A file, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -732,7 +867,8 @@ A folder, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -786,7 +922,8 @@ A project's folder, by its absolute path.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -840,7 +977,8 @@ An open window, by the compositor's address for it.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -894,7 +1032,63 @@ A web address.
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
+}
+```
+
+### `Text`
+
+Plain text, whole, such as the Daemon's row for the Selected text. Contributed actions on `text` get the text when they run; a Front end may get it cut short.
+
+```json
+{
+  "id": "id",
+  "kind": "text",
+  "desktop_id": null,
+  "path": null,
+  "address": null,
+  "url": null,
+  "identity": "app:firefox.desktop",
+  "title": "Title",
+  "subtitle": "Subtitle",
+  "icon": "icon",
+  "names": [
+    "go"
+  ],
+  "keywords": [
+    "browser"
+  ],
+  "actions": [
+    {
+      "id": "open",
+      "title": "Open",
+      "shortcut": "ctrl+o",
+      "arguments": [
+        {
+          "name": "version",
+          "placeholder": "1.23",
+          "optional": true,
+          "kind": "file",
+          "accept": [
+            "conf"
+          ]
+        }
+      ],
+      "confirm": true,
+      "keywords": [
+        "launch"
+      ],
+      "role": "destructive"
+    }
+  ],
+  "hidden": true,
+  "app_only": true,
+  "weak_keywords": [
+    "org.mozilla.firefox"
+  ],
+  "yields": true,
+  "text": "+475,237 -331,601"
 }
 ```
 
@@ -948,7 +1142,8 @@ Any other kind belongs to one Extension and is named `<extension>.<kind>`, witho
   "weak_keywords": [
     "org.mozilla.firefox"
   ],
-  "yields": true
+  "yields": true,
+  "text": null
 }
 ```
 
@@ -1009,7 +1204,8 @@ Items to pick from, whose Actions run like a Result's. Typing filters them in th
         "weak_keywords": [
           "org.mozilla.firefox"
         ],
-        "yields": true
+        "yields": true,
+        "text": null
       }
     ],
     "filters_itself": true
@@ -1315,7 +1511,7 @@ A table of values by key.
 
 ## From a Front end to the Daemon: `FromFrontEnd`
 
-Extensions never see these; they are here for whoever writes a Front end.
+Extensions never see these; they are here for whoever writes a Front end. A menu sends its first `query` as it connects, with whatever is typed, nothing included: a Front end is a menu, which `open` and `toggle` reach, once it has searched, so a command that only reads what the Daemon reports, as `kotodama check`, never is one.
 
 ### `query`
 
@@ -1352,14 +1548,15 @@ The user moved the selection off the top row.
 
 ### `run_action`
 
-Runs an Action of a Result, naming the `Results` version on screen when the user chose it.
+Runs an Action of a Result, naming the `Results` version on screen when the user chose it. `selected_text` is the row's own, which tells a row of the Selected text from a Result of the same Extension and id.
 
 ```json
 {
   "run_action": {
     "result": {
       "extension": "apps",
-      "id": "firefox"
+      "id": "firefox",
+      "selected_text": false
     },
     "shown": 7,
     "action": {
@@ -1460,7 +1657,7 @@ Undoes the change `offer_undo` offered.
 
 ### `shown`
 
-The menu became visible.
+The menu became visible. A Front end that sends it must send `hidden` too.
 
 ```json
 "shown"
@@ -1481,13 +1678,21 @@ Asks for the paths that complete what is typed into a form's file field.
 }
 ```
 
+### `hidden`
+
+The menu stopped being visible, however it closed: Esc, a run, `toggle`, `close`, or the window going away. A Front end that sends `shown` must send this every time its menu hides. With `shown`, it tells the Daemon whether `toggle` opens the menu, and that text highlighted meanwhile was highlighted in the menu; until it comes, the Daemon takes the menu for visible, so no `toggle` opens it plainly, and no open reads text highlighted since it showed.
+
+```json
+"hidden"
+```
+
 ## From the Daemon to a Front end: `ToFrontEnd`
 
 Extensions never see these either.
 
 ### `results`
 
-The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action.
+The whole ranked list for the query, best first, and the app it is in. A Result's `primary` names the Action Enter runs when the query chose one by its keywords, as `remove chrome` does; without it, Enter runs the Item's first own Action. `selected_text` marks a row of the Selected text, a Reading or the Daemon's row for the text, which `run_action` names back with it; its title, subtitle and the link, path or text of its kind are cut to a kilobyte, with no names or keywords.
 
 ```json
 {
@@ -1541,7 +1746,8 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
           "weak_keywords": [
             "org.mozilla.firefox"
           ],
-          "yields": true
+          "yields": true,
+          "text": null
         },
         "contributed": [
           {
@@ -1578,7 +1784,8 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
         "primary": {
           "extension": "shell",
           "id": "open"
-        }
+        },
+        "selected_text": true
       }
     ],
     "scope": {
@@ -1602,7 +1809,7 @@ The whole ranked list for the query, best first, and the app it is in. A Result'
 
 ### `status`
 
-The Extensions that are down, and the problems the user can fix.
+The Extensions that are down, the problems the user can fix, and which Extensions get the Selected text and which are refused it; `selected_text` is `null` when the user turned it off.
 
 ```json
 {
@@ -1615,7 +1822,15 @@ The Extensions that are down, and the problems the user can fix.
         "about": "history.half_life_days in ~/.config/kotodama/config.toml",
         "message": "should be a number of days above 0"
       }
-    ]
+    ],
+    "selected_text": {
+      "sent_to": [
+        "calculator"
+      ],
+      "refused": [
+        "notes"
+      ]
+    }
   }
 }
 ```

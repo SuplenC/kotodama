@@ -527,6 +527,10 @@ impl KotodamaSearch {
         self.as_mut().rust_mut().send(&FromFrontEnd::Shown);
     }
 
+    fn hidden(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().send(&FromFrontEnd::Hidden);
+    }
+
     /// Shows the Toast for a change to the History, or hides it.
     fn set_toast(mut self: Pin<&mut Self>, offer: Option<(u64, String)>) {
         let (offered, toast) = match offer {

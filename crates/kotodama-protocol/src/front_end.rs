@@ -5,8 +5,8 @@
 //! # Owns
 //!
 //! - [`FromFrontEnd`], [`ToFrontEnd`], and what they carry: [`ShownResult`], [`PathCompletion`],
-//!   [`FieldError`], [`Scope`] and its [`Intro`], [`Problem`], [`ListMatch`], the references to a
-//!   Result and an Action.
+//!   [`FieldError`], [`Scope`] and its [`Intro`], [`Problem`], [`SelectedTextReaders`],
+//!   [`ListMatch`], the references to a Result and an Action.
 //! - Where the Daemon's socket is: [`socket_path`].
 //!
 //! # Not here
@@ -14,6 +14,7 @@
 //! - Items and Actions: `item.rs`. Views and jobs: `view.rs`. The Extension messages: `message.rs`.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -32,7 +33,11 @@ use crate::item::ItemOwned;
 #[serde(rename_all = "snake_case")]
 pub enum FromFrontEnd {
     /// The search text changed. The Daemon answers with [`ToFrontEnd::Results`],
-    /// and again whenever late Results arrive.
+    /// and again whenever late Results arrive. A menu sends its first as it
+    /// connects, with whatever is typed, nothing included: a Front end is a
+    /// menu, which [`FromFrontEnd::Open`] and [`FromFrontEnd::Toggle`] reach,
+    /// once it has searched, so a command that only reads what the Daemon
+    /// reports, as `kotodama check`, never is one.
     Query { text: String },
     /// Which Results are on screen: `rows` of them, from the one at `top`. Once
     /// the selection has moved, or 150 ms after the query changed, Late Results go
@@ -114,6 +119,14 @@ pub enum FromFrontEnd {
         field: String,
         text: String,
     },
+    /// The menu stopped being visible, however it closed: Esc,
+    /// [`ToFrontEnd::Toggle`] or [`ToFrontEnd::Close`] among the ways. A
+    /// Front end that sends [`FromFrontEnd::Shown`] must send it every time:
+    /// from the two the Daemon knows whether a `toggle` opens the menu, and
+    /// that text highlighted while it showed was highlighted in the menu.
+    /// Until it comes, the Daemon takes the menu for visible, so no `toggle`
+    /// opens it plainly, and no open reads text highlighted since it showed.
+    Hidden,
 }
 
 /// From the Daemon to a Front end.
@@ -144,6 +157,10 @@ pub enum ToFrontEnd {
         /// start or keeps stopping. Empty when nothing is.
         #[serde(default)]
         problems: Vec<Problem>,
+        /// Which Extensions get the Selected text, and which the user
+        /// refused it; `None` when the user turned the Selected text off.
+        #[serde(default)]
+        selected_text: Option<SelectedTextReaders>,
     },
     /// Close the menu, then answer [`FromFrontEnd::Closed`].
     Close,
@@ -264,7 +281,12 @@ pub struct PathCompletion {
 }
 
 /// One Result as the Front end shows it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the name of the Item's kind and `<redacted>` for the
+/// rest of the Item: a Reading's row shows a result worked out from the
+/// Selected text, and its id, and a link's or a path's kind, may hold the
+/// text.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ShownResultOwned")]
 pub struct ShownResult {
     /// The Extension that owns the Item.
@@ -297,6 +319,28 @@ pub struct ShownResult {
     /// `contributed`. `None` when Enter runs the first of the Item's own
     /// Actions.
     pub primary: Option<ActionRef>,
+    /// Whether the row is one of the Selected text's: a Reading, or the
+    /// Daemon's own row for the text. The Front end names it back with
+    /// [`ResultRef::selected_text`], which tells it from a Result its
+    /// Extension has under the same id.
+    #[serde(default)]
+    pub selected_text: bool,
+}
+
+impl fmt::Debug for ShownResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownResult")
+            .field("extension", &self.extension)
+            .field("kind", &self.item.kind.name())
+            .field("item", &format_args!("<redacted>"))
+            .field("contributed", &self.contributed)
+            .field("highlights", &self.highlights)
+            .field("alias", &self.alias)
+            .field("unavailable", &self.unavailable)
+            .field("primary", &self.primary)
+            .field("selected_text", &self.selected_text)
+            .finish()
+    }
 }
 
 /// A [`ShownResult`] as it arrives, before its Item is checked.
@@ -309,6 +353,8 @@ struct ShownResultOwned {
     alias: Option<String>,
     unavailable: Option<String>,
     primary: Option<ActionRef>,
+    #[serde(default)]
+    selected_text: bool,
 }
 
 impl TryFrom<ShownResultOwned> for ShownResult {
@@ -327,8 +373,22 @@ impl TryFrom<ShownResultOwned> for ShownResult {
             alias: wire.alias,
             unavailable: wire.unavailable,
             primary: wire.primary,
+            selected_text: wire.selected_text,
         })
     }
+}
+
+/// The Extensions that get the Selected text, and those refused it, as
+/// [`ToFrontEnd::Status`] lists them, each by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedTextReaders {
+    /// Every Extension that gets the text and isn't refused: one whose
+    /// Manifest's `[selected_text]` patterns match it is sent it as the menu
+    /// opens, and one with a Contributed action on `text` gets it when the
+    /// user runs that Action on the Daemon's row for it.
+    pub sent_to: Vec<String>,
+    /// Those the user's config refuses it, which get it neither way.
+    pub refused: Vec<String>,
 }
 
 /// One thing the user should fix, as [`ToFrontEnd::Status`] lists it.
@@ -350,6 +410,7 @@ impl Problem {
         ResultRef {
             extension: "kotodama".into(),
             id: "problems".into(),
+            selected_text: false,
         }
     }
 
@@ -429,10 +490,31 @@ pub struct OfferedAction {
 }
 
 /// Names a Result: the Extension that owns its Item and the Item's id.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the id of a row of the Selected text as `<redacted>`:
+/// a Reading's id may hold the text.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ResultRef {
     pub extension: String,
     pub id: String,
+    /// Whether it names one of the Selected text's rows, as the row's
+    /// [`ShownResult::selected_text`] says: the Daemon looks for it among
+    /// them alone, and never among them otherwise.
+    #[serde(default)]
+    pub selected_text: bool,
+}
+
+impl fmt::Debug for ResultRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("ResultRef");
+        debug.field("extension", &self.extension);
+        if self.selected_text {
+            debug.field("id", &format_args!("<redacted>"));
+        } else {
+            debug.field("id", &self.id);
+        }
+        debug.field("selected_text", &self.selected_text).finish()
+    }
 }
 
 /// Names an Action: the Extension that runs it and the Action's id.

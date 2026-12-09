@@ -70,6 +70,8 @@ pub mod prost {
         pub weak_keywords: Vec<String>,
         #[prost(bool, tag = "17")]
         pub yields: bool,
+        #[prost(string, optional, tag = "18")]
+        pub text: Option<String>,
     }
 
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -96,6 +98,8 @@ pub mod prost {
         pub unavailable: Option<String>,
         #[prost(message, optional, tag = "7")]
         pub primary: Option<ActionRef>,
+        #[prost(bool, tag = "8")]
+        pub selected_text: bool,
     }
 
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -223,6 +227,7 @@ pub mod prost {
             }
             real::ItemKind::Window { address } => mirror.address = Some(address.clone()),
             real::ItemKind::Url { url } => mirror.url = Some(url.clone()),
+            real::ItemKind::Text { text } => mirror.text = Some(text.clone()),
             real::ItemKind::Namespaced(_) => {}
         }
         mirror
@@ -260,6 +265,7 @@ pub mod prost {
                             extension: primary.extension.clone(),
                             id: primary.id.clone(),
                         }),
+                        selected_text: result.selected_text,
                     })
                     .collect(),
                 scope: scope.as_ref().map(|scope| Scope {
@@ -336,6 +342,7 @@ pub mod musli {
         pub app_only: bool,
         pub weak_keywords: Vec<String>,
         pub yields: bool,
+        pub text: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Encode, Decode, Serialize, Deserialize)]
@@ -353,6 +360,7 @@ pub mod musli {
         pub alias: Option<String>,
         pub unavailable: Option<String>,
         pub primary: Option<ActionRef>,
+        pub selected_text: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Encode, Decode, Serialize, Deserialize)]
@@ -425,6 +433,7 @@ pub mod musli {
             app_only: mirror.app_only,
             weak_keywords: mirror.weak_keywords,
             yields: mirror.yields,
+            text: mirror.text,
         }
     }
 
@@ -459,6 +468,7 @@ pub mod musli {
                         extension: primary.extension.clone(),
                         id: primary.id.clone(),
                     }),
+                    selected_text: result.selected_text,
                 })
                 .collect(),
             scope: scope.as_ref().map(|scope| Scope {
@@ -525,6 +535,7 @@ pub mod bilrost {
         pub app_only: bool,
         pub weak_keywords: Vec<String>,
         pub yields: bool,
+        pub text: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, ::bilrost::Message)]
@@ -543,6 +554,7 @@ pub mod bilrost {
         pub alias: Option<String>,
         pub unavailable: Option<String>,
         pub primary: Option<ActionRef>,
+        pub selected_text: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, ::bilrost::Message)]
@@ -653,6 +665,7 @@ pub mod bilrost {
             app_only: mirror.app_only,
             weak_keywords: mirror.weak_keywords,
             yields: mirror.yields,
+            text: mirror.text,
         }
     }
 
@@ -688,6 +701,7 @@ pub mod bilrost {
                             extension: primary.extension.clone(),
                             id: primary.id.clone(),
                         }),
+                        selected_text: result.selected_text,
                     })
                     .collect(),
                 scope: scope.as_ref().map(|scope| Scope {

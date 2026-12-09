@@ -8,7 +8,7 @@ Kotodama is a command menu for Wayland desktops. You type, and it finds and does
 - **A Quickshell QML module** written in Rust (cxx-qt) gives QML a native result model. QML only draws the results.
 - **Extensions** are separate processes in any language. They speak a protocol whose wire format is negotiated (JSON, MessagePack, Protocol Buffers or postcard), so a crashing Extension never takes down the menu. From protocol 1.0 on, a newer Daemon keeps talking to an Extension built for an older version. [docs/extensions.md](docs/extensions.md) is the guide to writing one, and `kotodama extension new` starts one.
 
-Status: early, before v1. The protocol, the Daemon, the Quickshell Front end with its Views and Action panel, and the apps, clipboard history, calculator, emoji, folders, Hyprland, system, web search and AI Bundled extensions work. See `docs/adr/0001-architecture.md` and the issues.
+Status: early, before v1. The protocol, the Daemon, the Quickshell Front end with its Views and Action panel, and the apps, clipboard history, calculator, emoji, text tools, folders, Hyprland, system, web search and AI Bundled extensions work. See `docs/adr/0001-architecture.md` and the issues.
 
 ## Installing
 
@@ -18,7 +18,7 @@ Kotodama ships as separate packages, each versioned and released on its own (see
 | --- | --- | --- |
 | `kotodama-core` | `kotodama` (the `kotodama` and `kotodamad` crates) | the `kotodama` command, the Daemon, and its systemd user units in `lib/systemd/user/`; no Extensions |
 | `kotodama-qml` | `kotodama-qml` | the Front end: the `Kotodama` QML module, in `lib/qt-6/qml/`, and the ready menu, a Quickshell config, in `share/kotodama/quickshell/` |
-| `kotodama-<name>` | `kotodama-<name>` | one Bundled extension, in `share/kotodama/extensions/<name>/`: `apps`, `calculator`, `clipboard`, `emoji`, `web-search`, `ai`, `folders`, `hyprland`, `system` |
+| `kotodama-<name>` | `kotodama-<name>` | one Bundled extension, in `share/kotodama/extensions/<name>/`: `apps`, `calculator`, `clipboard`, `emoji`, `text-tools`, `web-search`, `ai`, `folders`, `hyprland`, `system` |
 
 `default`, also `kotodama` and `kotodama-full`, puts them all together, as one package with three outputs: `out` (the command, a Daemon that finds the Bundled extensions, its units; also the `kotodamad` package), `qml` (the Front end) and `extensions` (every Bundled extension; also the `kotodama-extensions` package). Its `withExtensions` makes the same with only the Extensions you pick: `kotodama.withExtensions (exts: [ exts.apps exts.calculator ])`. The overlay's `pkgs.kotodamaPackages` holds the separate packages.
 
@@ -36,7 +36,7 @@ Which compositors it works on is in [Compositor support](docs/try-it.md#composit
     enable = true;
     # The menu runs in a Quickshell of its own, with the graphical session
     # (`frontEnd.enable`, on unless home-manager runs a Quickshell of yours).
-    # apps, calculator, clipboard, emoji and web-search are on unless turned off.
+    # apps, calculator, clipboard, emoji, text-tools and web-search are on unless turned off.
     extensions.hyprland.enable = true;
     # Written to ~/.config/kotodama/home-manager.toml; any other *.toml there still applies.
     settings = {
@@ -51,7 +51,7 @@ Which compositors it works on is in [Compositor support](docs/try-it.md#composit
 
 | Option | Unset |
 | --- | --- |
-| `extensions.{apps, calculator, clipboard, emoji, web-search}.enable` | on |
+| `extensions.{apps, calculator, clipboard, emoji, text-tools, web-search}.enable` | on |
 | `extensions.{folders, hyprland, ai, system}.enable` | off |
 | `extraExtensions` | `[ ]` |
 | `strictExtensions` | `false` |
@@ -70,17 +70,18 @@ Every config table below also has typed options, so a typo or a value of the wro
 | `log.level` | `[log]` |
 | `emptyQuery.{mostUsed, menu}` | `[empty_query]` |
 | `ranking.kinds` | `[ranking]` |
+| `selectedText.{enabled, freshSeconds, refused, primaryAction}` | `[selected_text]` |
 | `quicklinkDefaults.opener` | `[quicklink_defaults]` |
-| `extensions.<name>.{word, inSearch, boost}`, for every Extension above and below, and `system` and `hyprland` (`prefix` is the old name of `word`, still read) | `word`, `in_search` and `boost` in `[extensions.<name>]` (see [Apps](#apps) and [Ranking that learns](#ranking-that-learns)) |
+| `extensions.<name>.{word, inSearch, boost}`, for every Extension above and below, and `system`, `hyprland` and `text-tools` (`prefix` is the old name of `word`, still read) | `word`, `in_search` and `boost` in `[extensions.<name>]` (see [Apps](#apps) and [Ranking that learns](#ranking-that-learns)) |
 | `extensions.apps.{terminal, hidden, names, withdrawWithin}` | `[extensions.apps]` |
 | `extensions.clipboard.{maxEntries, maxAgeDays}` | `[extensions.clipboard]` |
 | `extensions.calculator.{network, ratesUrl, decimalSeparator, dates}` | `[extensions.calculator]` |
 | `extensions.emoji.skinTone` | `[extensions.emoji]` |
-| `extensions.web-search.engines` | `[extensions.web-search]` |
+| `extensions.web-search.{engines, translate, define}` | `[extensions.web-search]` |
 | `extensions.ai.{apiKeyCommand, apiKeyFile, url, model, effort, debounceMs}` | `[extensions.ai]` (see [AI](#ai)) |
 | `extensions.folders.{folders, terminal, open, shell, lazygit, fileManager, copyPath}` | `[extensions.folders]` |
 
-Each option is the key in camelCase. `decimalSeparator`, `skinTone` and a folder's `kind` take only the values their Extension knows, a `word` only one word, and numbers are checked against the ranges the tables below give. The Hyprland and system Extensions have no settings of their own.
+Each option is the key in camelCase. `decimalSeparator`, `skinTone` and a folder's `kind` take only the values their Extension knows, a `word` only one word, `translate` and `define` only a page that starts with `http://` or `https://` and has `{query}`, and numbers are checked against the ranges the tables below give. The Hyprland and system Extensions have no settings of their own.
 
 ```nix
 programs.kotodama = {
@@ -145,7 +146,7 @@ The `kotodamad` of the `default` package (and of `withExtensions`) puts its Bund
 
 `kotodamad` serves Front ends on `$XDG_RUNTIME_DIR/kotodama.sock`, or on `KOTODAMA_SOCKET` when it is set. It finds Extensions in `$XDG_DATA_DIRS/kotodama/extensions/*/manifest.toml` and `~/.config/kotodama/extensions/*/manifest.toml`, starts each one, and restarts it with backoff when it stops or hangs. Extensions installed, changed or removed while it runs are picked up without a restart. Its config is every top-level `*.toml` in `$XDG_CONFIG_DIRS/kotodama/`, then `~/.config/kotodama/`, merged in order and reloaded when a file changes, a symlinked file included when the file it leads to changes; `kotodamad --config <dir>`, or `KOTODAMA_CONFIG_DIR`, reads that one directory instead. `KOTODAMA_LOG=debug` logs more. Under systemd socket activation (`kotodamad.socket`) it serves the socket systemd hands it instead of binding its own.
 
-What it finds wrong that you can fix is a problem: a config file that doesn't parse (the last good config stays), a setting that isn't one or has a bad value, a Manifest it refuses, a keyword two things ask for, an Extension that can't start, speaks a protocol it doesn't, or keeps stopping. The menu's footer counts them, and a click on the count, or the `problems` Result, lists them. `kotodama check` prints them, one a line, and exits with 1 when there is any. An Extension that can't start, or that speaks another protocol, isn't restarted until its program or its Manifest changes.
+What it finds wrong that you can fix is a problem: a config file that doesn't parse (the last good config stays), a setting that isn't one or has a bad value, a Manifest it refuses, a keyword two things ask for, an Extension that can't start, speaks a protocol it doesn't, or keeps stopping. The menu's footer counts them, and a click on the count, or the `problems` Result, lists them. `kotodama check` prints them, one a line, and exits with 1 when there is any. Above them it prints who gets the Selected text, `Selected text: sent to calculator, web-search; refused: notes`, or `Selected text: off`; that line is no problem and leaves the exit code alone. An Extension that can't start, or that speaks another protocol, isn't restarted until its program or its Manifest changes.
 
 Apps, Quicklinks and every other program started for the user are started by the systemd user manager, as a transient service of their own in `app.slice`, asked for over D-Bus as `systemd-run --user` would (ADR 0041). The program is never the Daemon's or an Extension's child, so it inherits nothing of theirs: it gets the session's environment as the user manager has it, not the Daemon's service variables (`INVOCATION_ID`, `JOURNAL_STREAM`, `MEMORY_PRESSURE_WATCH`, or under socket activation `LISTEN_*`), starts in the home directory unless the Action names one, and its output goes to the journal. Its program is found on the user manager's `PATH`, and `WAYLAND_DISPLAY` is added only when the user manager has none. Each outlives a stop or restart of the Daemon, and what it starts lands in its service. An app's service is named for its desktop id, as in `app-kotodama-firefox@<random>.service`, following the systemd and XDG convention, so tools that group processes by app see the right name; a program with no desktop id, such as a Quicklink's command, gives the service its file name. This needs systemd 250 or later; an older user manager refuses the service, and the program then starts as a child, as it does without a user manager. A child starts in the home directory unless the Action names one, in a process group of its own. `KOTODAMA_LAUNCH_PREFIX`, when set, replaces the service: programs run after its words instead, such as `uwsm app --`, or start directly when it is empty. Extensions inherit it from the Daemon and should do the same; the Rust ones get both through `kotodama-extension`. When the Daemon has no prefix and there is a user manager, it hands Extensions `systemd-run --user --slice=app.slice --collect --quiet --same-dir --property=Type=exec --property=ExitType=cgroup --expand-environment=no` as their prefix (systemd 254 or later), with `KOTODAMA_LAUNCH_AS_SERVICE=1`, so an Extension in any language that starts programs through the prefix starts services too; one that asks the user manager itself, as the Rust ones do, ignores a prefix marked so. Programs launched for the user inherit neither variable. The words are split on whitespace, so the prefix can't contain a path with spaces.
 
@@ -333,6 +334,29 @@ in_search = false   # projects and scripts only in their app
 
 `in_search = true` shows every Item of the Extension in the search, `false` none of them; unset, the Manifest's `in_search` or, without one, each Item says. A keyword has one holder, in this order: an Alias, a Quicklink, a word set in `[extensions.<name>]`, a word set in a Manifest, an Extension's name; between two apps, the Extension whose name sorts first. An app that loses its word goes by its Extension's name, or the name and `-2`, `-3`, so it stays reachable, and the Daemon logs a warning for every keyword lost. `docs/adr/0028-one-keyword-table-with-a-fixed-precedence.md` gives the reasons. `docs/adr/0027-every-extension-is-an-app-with-items-in-the-search-or-in-the-app-alone.md` explains the design, and how an app differs from a Hidden item and a View.
 
+### The Selected text
+
+Highlight text in any window, then open the menu with its key: the first rows are what can be done with that text, the **Selected text**. Each Extension that reads it may answer with a **Reading**, such as the sum of the numbers highlighted, a link to open or JSON pretty-printed; each Bundled extension's section below says what it reads. Up to two Readings come first, then one plain row for the text itself, then the usual rows; typing finds the other Readings and the plain row's Actions, as `sum`, `json` or `translate` does. Enter on a Reading copies its result and closes the menu, and "Paste Result" in its Action panel pastes it into the window you came from, over the highlight where that window allows it. Enter on the plain row runs `primary_action`, a web search unless you set another, or copies the text when that Action isn't installed; its Action panel holds every Extension's Actions on text, such as "Translate" and the transforms.
+
+The text is read only when the menu opens plainly, by `kotodama toggle` or `kotodama open` with nothing asked, within `fresh_seconds` of the highlight. Text highlighted in the menu's own search box, text over 64 kB or only whitespace, and text a password manager marks sensitive are never offered. A highlight is used once: after an Action runs on one of its rows, the menu opens as usual until you highlight again; Esc, or closing the menu, keeps it on offer.
+
+What is kept of it:
+
+- Until the menu opens, the Daemon notes only when the highlight changed, never its text.
+- An Extension gets the text only when one of its Manifest's `[selected_text]` patterns matches it, or when you run its Action on the plain row. `kotodama check` names every Extension that gets it.
+- Nothing stores it: not the History, which keeps only which sort of Reading you picked, not a log, a cache or a file. The Daemon drops it when the menu hides, and an Extension holds none of it once it has answered, only the results its Readings' Actions need, for ten minutes at most.
+- It leaves the machine only when you run an Action that needs the network, such as a web search. A result you copy is an ordinary copy, which the clipboard history may keep.
+
+```toml
+[selected_text]
+enabled = true                       # false turns it off: the highlight isn't followed at all
+fresh_seconds = 30                   # how long after a highlight it is offered; 1 to 3600
+refused = []                         # Extensions that never get it, by name: neither sent it nor offered on the plain row
+primary_action = "web-search/search" # what Enter runs on the plain row, as "<extension>/<action>"
+```
+
+`docs/adr/0043-the-selected-text-is-read-as-the-menu-opens-and-extensions-that-sign-up-answer-with-readings.md` gives the reasons, and `docs/extensions.md` how an Extension answers.
+
 ### Trying it
 
 To try it from a terminal, run the Daemon, then the bare example Front end:
@@ -428,6 +452,17 @@ Arithmetic, units and currency come from [fend](https://github.com/printfn/fend)
 
 Decimals are written as the locale writes them (`LC_ALL`, `LC_NUMERIC` or `LANG`): in `de_DE` or `pl_PL`, `3,5 * 2` is `7`, `10 / 4` is `2,5`, and `1.000` is a thousand. The other separator only groups thousands, and only in groups of three: in an English locale `1,000 + 1` is `1001`, while `3,5 * 2` gets no answer rather than a wrong one, as does `3.5 * 2` where decimals take a comma. `decimal_separator` overrides the locale.
 
+Highlight text in another window and open the menu, and the calculator reads it as one Reading of the Selected text (see `docs/extensions.md`), in the menu's first rows:
+
+| Highlighted | Title | Under it |
+| --- | --- | --- |
+| `+475,237 -331,601`, `2 * (3 + 4)`, `5 km in mi` | `143,636`, `14`, `3.1068559612 mi` | what it was read from: `475,237 − 331,601` |
+| a list of numbers: `12 30 45`, `12, 30, 45`, a column copied from a table | the sum, `87` | `3 numbers · average 29 · min 12 · max 45` |
+| `today + 3 weeks`, `3 weeks ago`, `5pm PT in Warsaw` | `Tuesday, 10 November 2026` | what it was read from |
+| a unix timestamp, `1700000000` or `1700000000123` | `23:13:20 CET, Tuesday 14 November 2023`, where you are | `1700000000 · unix time in seconds` |
+
+Enter copies the result and the menu closes; "Paste Result" pastes it into the window you came from, over the highlight where that window allows it. On a list, the Action panel also copies the count, the average, the minimum and the maximum. A list is two numbers or more, separated by spaces, tabs, new lines or a comma and a space, perhaps with a comma after the last; a list of signed numbers on one line, such as `+475,237 -331,601`, is the sum it reads as, shown as that sum. A minus is shown as `−` however the text writes it. A result is shown with thousands separators when the text has them, and copied without; numbers are read with the decimal separator above, and a no-break, narrow no-break or thin space between digits groups thousands, as in `1 234,50` copied from a Polish or French spreadsheet, rather than separating two numbers. A timestamp has ten digits (seconds) or thirteen (milliseconds), and falls between 2001 and 2099. Only text that is all one of these is sent to the calculator, never prose, and text that reads as none of them gets no row: a number alone; numbers joined by `-`, or by the same `/` or `.` twice, such as `2026-12-09`, a postal code `00-950` or a version; and numbers that identify something rather than add up: a phone number, whose first number carries a `+` and the others no sign (`+48 123 456 789`), unless every number stands on a line of its own, a number written with a leading zero (`022 123 45 67`), and a card or account number, its numbers separated by spaces alone, at least four numbers of four digits with only the first and the last perhaps shorter (`4111 1111 1111 1111`, `61 1090 1014 0000 0712 1981 2874`), or numbers of four, six and five or four digits (`3782 822463 10005`). An expression longer than 1000 bytes, and a list too large to add exactly, get no row either. An expression read this way is cut off after 10 ms, so that its result is in the menu's first frame. The calculator keeps none of the text: only the results the Actions copy, until one runs, the menu opens on other text, or ten minutes pass. Highlighted text that converts currency may start the exchange-rate fetch below, as a typed query does; nothing of the text leaves the machine.
+
 Exchange rates are the European Central Bank's, from [frankfurter.app](https://frankfurter.app). Nothing is fetched until the first currency query. Then the rates are fetched with `curl` and cached in `$XDG_CACHE_HOME/kotodama/calculator/rates.json`, and fetched again only once that is more than a day old; the query is answered as soon as they arrive. A failed fetch is tried again after 10 minutes.
 
 ```toml
@@ -468,6 +503,29 @@ The characters are Indexed items, sent once at start, so the Daemon searches the
 
 Its `manifest.toml` runs `./kotodama-emoji`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/emoji/`.
 
+### Text tools
+
+`kotodama-text-tools` (`crates/kotodama-text-tools`, Extension name `text-tools`) works on text: what the user highlighted, a row of the kind `text`, or what is typed in its app. It has no settings, keeps nothing and touches no network.
+
+Highlight text in any window and open the menu: when the text is one of these shapes, a Reading of it is among the first rows. Enter copies the result and "Paste Result" pastes it over the highlight.
+
+| Highlighted | First row | Sort | Its other Action |
+| --- | --- | --- | --- |
+| `{"a":[1,2]}`, a JSON object or array | the JSON pretty-printed; minified when it is pretty already, or too long pretty | `json` | "Copy Minified", when it is in neither style |
+| `#ff8800`, `rgb(255 136 0 / 50%)`, `hsl(32, 100%, 50%)` | the colour in the other notation: `rgb()` for a hex code, else hex | `colour` | "Copy as HSL", or "Copy as RGB" for an `hsl()` |
+| `aGVsbG8gd29ybGQ=`, Base64 of text, either alphabet | `hello world` | `base64` | |
+| `caf%C3%A9`, percent-encoded text | `café` | `percent` | |
+
+Only text that can be one of these is sent to it: its patterns take a JSON object or array, a colour code (`#` and three, four, six or eight hex digits, digits alone too, so `#333` is a grey; another Extension that reads `#123` as an issue shows its row beside this one), Base64 padded with `=` from eight characters, or unpadded from twelve with a digit or a symbol among them, and a `%` escape in text with no whitespace inside. No ordinary word or sentence matches. Base64 that is only hex digits, as a number or a hash is, isn't read, and Base64 reads only when it decodes to plain text: assigned letters, marks, digits, punctuation, symbols, spaces, tabs and line breaks, with letters from at most two scripts (Chinese, Japanese and Korean counting as one), so a word that happens to be Base64's letters isn't taken for it. Percent-encoding reads only as an encoder writes it: no whitespace inside, every `%` starting an escape, and one escape at least of something other than a letter or a digit, so `printf("%3d\n", n)` isn't taken for it; it decodes to UTF-8 text with no control character but a line break or a tab.
+
+The row for the highlighted text itself offers the transforms and the counts in its Action panel, on any Item of the kind `text`: "Copy in Uppercase", "Copy in Lowercase", "Copy in Title Case", "Copy Trimmed", "Copy with Lines Sorted" and "Count Characters, Words and Lines". Enter on that row stays what `[selected_text] primary_action` runs, the web search unless set otherwise; typing `upper`, `lower`, `title`, `trim`, `sort` or `count` finds the row with that Action on Enter. Title case capitalises each Unicode word and lowers the rest; sorting ignores case and keeps the lines' CR LF or LF. The counts show in a list View, characters as grapheme clusters (`é` written with a combining accent is one), words as Unicode words, and lines; Enter on one copies its number.
+
+Its app, `text`, gives all of these for what is typed or pasted after its word. What the text reads as is the answer, in the top row; then come its uppercase, lowercase and title case, each only when it changes the text, and its counts; last, the rows only some texts have: trimmed when there is whitespace around it (but for spaces at the end of a single line, which typing leaves between words), and its lines sorted when it has more than one. So the rows keep their places as the user types. The search asks it nothing (`in_search = false`).
+
+Each Result of the kind `text` carries the text its Actions work on, and works out the form an Action copies when it runs, so the Extension holds nothing between messages. A count is of the Extension's own kind, `text-tools.count`, and carries only its number, so neither web search nor the transforms offer themselves on it. Each transform row in the app carries the typed text whole, which its Action needs to work out the whole result: a keystroke after a 64 kB paste sends it once a row, at most five times, and once more in a Reading. It reads at most 64 kB, the Selected text's limit; a pretty-printed result is at most 256 kB, which the longest minified JSON fits when it is flat or two levels deep, and a longer one isn't offered: minified JSON nested deeper has no Reading.
+
+Its `manifest.toml` runs `./kotodama-text-tools`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/text-tools/`.
+
 ### Web search
 
 `kotodama-web-search` (`crates/kotodama-web-search`, Extension name `web-search`) is the fallback for what nothing else matches. When the real matches leave rows on screen empty (fewer Results, Near misses included, than the menu shows), the bottom rows read "Search DuckDuckGo for …", "Search Google for …" and "Search Wikipedia for …", and Enter opens the search with `xdg-open`, as a Quicklink opens. That is the "no good match" threshold: a query whose real matches fill the rows offers no search, since it would sit below them unseen, and the Daemon doesn't even ask for one. The searches rank below every real match, Near misses included, however often they are picked, and a real match that arrives late goes above those on screen; among themselves, the engine picked most goes first, but picking one never makes it a Learned choice (ADR 0016). They are Items of the shared kind `url`.
@@ -480,19 +538,45 @@ A query that looks like an address opens it from the top row, "Open example.com"
 
 A port and a path may follow. `foo.bar baz`, `3.14`, `main.rs`, `Cargo.toml`, `localhost` and plain words are not addresses; any of them typed with `https://` is.
 
+Highlight text in another window and open the menu, and it reads three sorts of Selected text, each a Reading that opens on Enter and copies on its second Action:
+
+| Highlighted | First row | Enter opens | "Copy Link", "Copy Address" or "Copy Path" copies |
+|---|---|---|---|
+| an address, as above, such as `example.com` | Open example.com | `https://example.com` | `https://example.com` |
+| an email address, such as `me@example.com` or `mailto:me@example.com` | Email me@example.com | `mailto:me@example.com` | `me@example.com` |
+| a path to a folder or a regular file, from `/` or `~/`, such as `~/notes.md` | Open ~/notes.md | the file or folder | `/home/you/notes.md` |
+
+A link's row names the host Enter goes to, with its port, after any user part: `https://accounts.google.com@evil.example/` reads "Open evil.example", with the whole URL below it. A host outside ASCII shows as written, and one whose letters mix scripts, such as `аррӏе.com` (Cyrillic but for `com`), which passes for `apple.com`, gets no row; neither does text holding a bidi control character, which can turn around what a row shows.
+
+A path is read only when Enter can't run anything: a device, a socket or a pipe gets no Reading, and neither does a `.desktop` file (by its name or its link's target's) or a file with an execute bit, since a desktop's opener may run a launcher or a program rather than show it. A link is read as what it points to, under its own name.
+
+Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it. A path costs a `stat` or two, made apart from everything else it answers, so a hung network mount never holds it up: while one check hangs only the newest path waits for it, and a path checked too late for the menu's first frame shows as a Late Result, or not at all. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: "Search the Web", with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; "Translate"; and "Define". Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
+
 ```toml
 [extensions.web-search]
 # Searched in this order. A template takes the query where `{query}` is,
 # percent-encoded, as a Quicklink's does, so a Quicklink's URL works here as
-# it is. These are the defaults; an empty list leaves only addresses.
+# it is. Each template, here and below, starts with `https://` or `http://`:
+# one that doesn't, or has no `{query}`, is a problem, and is skipped for its
+# default. These are the defaults; an empty list leaves only addresses, and
+# Search the Web on text then fails. Search the Web on text uses the first.
 engines = [
     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },
     { name = "Google", url = "https://www.google.com/search?q={query}" },
     { name = "Wikipedia", url = "https://en.wikipedia.org/w/index.php?search={query}" },
 ]
+# What Translate and Define open, with the text where `{query}` is and your
+# language where `{language}` is: the first in `LANGUAGE`, as gettext reads
+# it, else the locale's (`LC_ALL`, `LC_MESSAGES` or `LANG`), `en` under `C`.
+# It is the ISO 639 code, such as `pl`, and for Translate, Chinese with its
+# written form, `zh-TW` or `zh-CN`, as Google Translate needs. These are the
+# defaults: Google Translate from the language it detects into yours, and the
+# Wiktionary in your language.
+translate = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate"
+define = "https://{language}.wiktionary.org/w/index.php?search={query}"
 ```
 
-It is a Live query Extension whose `manifest.toml` sets `fallback = true` under `[live_query]`, with a debounce of 0 so it may answer with an address. Its triggers send it what may be an address on any keystroke; anything else it is sent only when the rows aren't full, so a keystroke whose real matches fill the rows costs nothing. It does no network calls. Its `manifest.toml` runs `./kotodama-web-search`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/web-search/`.
+It is a Live query Extension whose `manifest.toml` sets `fallback = true` under `[live_query]`, with a debounce of 0 so it may answer with an address, and signs up for the Selected text under `[selected_text]`. Its triggers send it what may be an address on any keystroke; anything else it is sent only when the rows aren't full, so a keystroke whose real matches fill the rows costs nothing. It does no network calls. Its `manifest.toml` runs `./kotodama-web-search`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/web-search/`.
 
 ### AI
 
@@ -549,6 +633,17 @@ The terminal commands go through `xdg-terminal-exec`, which starts the user's pr
 `name=` is shown instead of the file's name, which still finds it. `terminal=false` runs it in the background as a job, whose end notifies the desktop with the script's last line of output. `args=prompt` asks for its arguments in a form first, split as a shell would split them.
 
 Each Item's id is its path. A project's Identity is `folder:` and its path (`folder:/home/me/Projects/kotodama`), and a script's, `.desktop` files included, is `file:` and its path (`file:/home/me/Scripts/backup.sh`).
+
+**Git references** highlighted before the menu opens are read from the Selected text, as a Reading of the sort `git` among the first rows. The text must be the reference alone, with whitespace around it at most:
+
+| Highlighted | Row | Enter | Also |
+|---|---|---|---|
+| `owner/repo#123` | `owner/repo#123`, "Issue or pull request on GitHub" | opens `https://github.com/owner/repo/issues/123`, which GitHub sends on to a pull request of that number | Copy URL |
+| the address of an issue, a pull or merge request or a commit on GitHub, GitLab or Codeberg, at the forge's own host with no port or user name | `owner/repo#6`, `group/app!7` or `owner/repo@0053d5e`, with what it is | opens that page: of what follows its number or SHA, a pull or merge request's tab (`/files`, `/commits`, `/checks`, or GitLab's `/diffs`, `/commits`, `/pipelines`) and a `#fragment` of letters, digits, `_` and `-` are kept, and the rest is left out | Copy URL |
+| `#123` | `#123`, "Issue or pull request in one of the projects" | lists the repositories of the projects that have a remote on one of those forges, the one worked in last first, and opens `#123` in the one picked | Open and Copy URL on each |
+| a commit's SHA: 7 to 40 lowercase hex digits with a letter and a digit, and not a number with an exponent such as `1e10000` | the SHA | searches GitHub for the commit | Copy URL |
+
+`group/sub/app#123` is read when a project's remote is that GitLab project, and `owner/repo#123` opens on the forge of a project whose remote it is (GitHub, then GitLab, then Codeberg when projects have it on more than one), on GitHub otherwise. Each project's remote is read from its git config when the projects are searched, `upstream` before `github` before `origin` before the others, as `gh` picks one, and of a remote's several `url`s the first, which git fetches from; a remote on another host, or one that a git `insteadOf` or an SSH host alias renames, isn't on a forge, and a git config that isn't a regular file of UTF-8 text up to 256 KiB names none. "Worked in last" is when git last wrote the project's index; when the projects' disks haven't said within a quarter of a second, as a mount that hangs doesn't, the list comes by repository instead. Nothing is fetched and nothing leaves the machine until an Action opens a page, and the Extension keeps nothing of the text.
 
 ```toml
 [extensions.folders]
@@ -640,7 +735,7 @@ The other look properties are `dimmed`, `selection`, `border`, `error`, `fontSiz
 
 The home-manager module's `frontEnd.enable` runs such a config, the package's `share/kotodama/quickshell/shell.qml`, as a Quickshell of its own. To put the menu in your own Quickshell config instead, that Quickshell needs the module's directory as `QML_IMPORT_PATH`: `programs.kotodama.qmlImportPath` in home-manager, which home-manager's `programs.quickshell` service (`systemd.enable`) gets on its own. A Quickshell started some other way, such as `exec-once = quickshell` in Hyprland's config, needs it in its environment, for example `exec-once = env QML_IMPORT_PATH=${config.programs.kotodama.qmlImportPath} quickshell` written from Nix, or `$HOME/.nix-profile/lib/qt-6/qml` (`/etc/profiles/per-user/$USER/lib/qt-6/qml` with home-manager's `useUserPackages`), where the profile links the module. Set it on that Quickshell only: the module holds one Qt version's plugin, which nothing else in the session needs. That Quickshell must come from the same nixpkgs as Kotodama, or Kotodama built with its nixpkgs (see [Installing](#installing)).
 
-A compositor keybind opens it through the `kotodama` command, which asks the Daemon to pass the request on to one menu: the one shown last, else the one that connected last. With no menu connected, the Daemon waits two seconds for one, as at login, when the keypress can come before the menu has started; if none comes, `kotodama` exits with 1 and says how to start one. `docs/adr/0029-kotodama-open-and-toggle-reach-one-menu-and-say-so.md` gives the reasons:
+A compositor keybind opens it through the `kotodama` command, which asks the Daemon to pass the request on to one menu: the one shown last, else the one that connected last. A Front end is a menu once it has searched: a menu sends its first query as it connects, with whatever is typed, nothing included, as `KotodamaMenu` and `KotodamaSearch` do, and `kotodama check`, which only reads what the Daemon reports, never does. With no menu connected, or none that has searched yet, the Daemon waits two seconds for one, as at login, when the keypress can come before the menu has started; if none comes, `kotodama` exits with 1 and says how to start one. `docs/adr/0029-kotodama-open-and-toggle-reach-one-menu-and-say-so.md` gives the reasons:
 
 ```
 # Hyprland

@@ -24,7 +24,11 @@ use serde::Serializer;
 /// `{"id": "k", "kind": "project", "path": "/src/kotodama", ...}`. Decoding rejects
 /// an Item whose kind is missing its field, so an `Item` received from a peer is
 /// always valid.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+///
+/// Its `Debug` prints the title and subtitle of an Item of kind
+/// [`ItemKind::Text`] as `<redacted>`, as it does the text: they show that
+/// text, which may be the Selected text.
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(try_from = "ItemOwned")]
 pub struct Item {
     /// Unique among the Items of one Extension. Sending an Item with an id that
@@ -80,11 +84,50 @@ pub struct Item {
 /// An Item's id and kind, without anything shown on screen. This is how the
 /// Daemon names an Item to the Extension whose Action runs on it, including a
 /// Contributed action's Extension, which never sees the rest of the Item.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+///
+/// Its `Debug` prints the kind's name alone: the Item may be a Reading of the
+/// Selected text, whose id, and the link, path or text of whose kind, may
+/// hold that text, and nothing here tells it from any other Item.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "ItemRefOwned")]
 pub struct ItemRef {
     pub id: String,
     pub kind: ItemKind,
+}
+
+impl fmt::Debug for ItemRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ItemRef")
+            .field("kind", &self.kind.name())
+            .field("id", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
+impl fmt::Debug for Item {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = matches!(self.kind, ItemKind::Text { .. });
+        let mut debug = f.debug_struct("Item");
+        debug.field("id", &self.id).field("kind", &self.kind);
+        debug.field("identity", &self.identity);
+        if text {
+            debug
+                .field("title", &format_args!("<redacted>"))
+                .field("subtitle", &format_args!("<redacted>"));
+        } else {
+            debug.field("title", &self.title).field("subtitle", &self.subtitle);
+        }
+        debug
+            .field("icon", &self.icon)
+            .field("names", &self.names)
+            .field("keywords", &self.keywords)
+            .field("actions", &self.actions)
+            .field("hidden", &self.hidden)
+            .field("app_only", &self.app_only)
+            .field("weak_keywords", &self.weak_keywords)
+            .field("yields", &self.yields)
+            .finish()
+    }
 }
 
 impl Item {
@@ -100,7 +143,10 @@ impl Item {
 
 /// What sort of thing an Item is. Other Extensions offer Contributed actions by
 /// kind, so each shared kind carries the one field those Actions need.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+///
+/// Its `Debug` prints a [`ItemKind::Text`]'s text as `<redacted>`: it may be
+/// the Selected text, which never reaches a log.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     /// An installed app, by its desktop id, such as `firefox.desktop`.
     App { desktop_id: String },
@@ -114,6 +160,9 @@ pub enum ItemKind {
     Window { address: String },
     /// A web address.
     Url { url: String },
+    /// Plain text, such as the Daemon's row for the Selected text: an
+    /// Action on it works on `text`, the text whole.
+    Text { text: String },
     /// Any other kind, owned by one Extension and named after it.
     Namespaced(NamespacedKind),
 }
@@ -128,6 +177,7 @@ impl ItemKind {
             ItemKind::Project { .. } => "project",
             ItemKind::Window { .. } => "window",
             ItemKind::Url { .. } => "url",
+            ItemKind::Text { .. } => "text",
             ItemKind::Namespaced(kind) => kind.as_str(),
         }
     }
@@ -142,6 +192,7 @@ impl ItemKind {
             ItemKind::Project { .. } => Some(3),
             ItemKind::Window { .. } => Some(4),
             ItemKind::Url { .. } => Some(5),
+            ItemKind::Text { .. } => Some(6),
             ItemKind::Namespaced(_) => None,
         }
     }
@@ -160,18 +211,21 @@ impl ItemKind {
             path,
             address,
             url,
+            text,
         } = fields;
         let present = [
             ("desktop_id", desktop_id.is_some()),
             ("path", path.is_some()),
             ("address", address.is_some()),
             ("url", url.is_some()),
+            ("text", text.is_some()),
         ];
         let needs = match name.as_str() {
             "app" => Some("desktop_id"),
             "file" | "folder" | "project" => Some("path"),
             "window" => Some("address"),
             "url" => Some("url"),
+            "text" => Some("text"),
             _ => None,
         };
         if let Some(&(extra, _)) = present.iter().find(|&&(field, set)| set && Some(field) != needs) {
@@ -197,6 +251,9 @@ impl ItemKind {
             "url" => ItemKind::Url {
                 url: url.ok_or_else(missing)?,
             },
+            "text" => ItemKind::Text {
+                text: text.ok_or_else(missing)?,
+            },
             _ => ItemKind::Namespaced(NamespacedKind::new(name).map_err(ItemError::Kind)?),
         })
     }
@@ -210,14 +267,33 @@ impl ItemKind {
             }
             ItemKind::Window { address } => fields.address = Some(address),
             ItemKind::Url { url } => fields.url = Some(url),
+            ItemKind::Text { text } => fields.text = Some(text),
             ItemKind::Namespaced(_) => {}
         }
         fields
     }
 }
 
+impl fmt::Debug for ItemKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ItemKind::App { desktop_id } => f.debug_struct("App").field("desktop_id", desktop_id).finish(),
+            ItemKind::File { path } => f.debug_struct("File").field("path", path).finish(),
+            ItemKind::Folder { path } => f.debug_struct("Folder").field("path", path).finish(),
+            ItemKind::Project { path } => f.debug_struct("Project").field("path", path).finish(),
+            ItemKind::Window { address } => f.debug_struct("Window").field("address", address).finish(),
+            ItemKind::Url { url } => f.debug_struct("Url").field("url", url).finish(),
+            ItemKind::Text { .. } => f
+                .debug_struct("Text")
+                .field("text", &format_args!("<redacted>"))
+                .finish(),
+            ItemKind::Namespaced(kind) => f.debug_tuple("Namespaced").field(kind).finish(),
+        }
+    }
+}
+
 /// The Item kinds every Extension shares. Any other kind is namespaced.
-pub const SHARED_KINDS: [&str; 6] = ["app", "file", "folder", "project", "window", "url"];
+pub const SHARED_KINDS: [&str; 7] = ["app", "file", "folder", "project", "window", "url", "text"];
 
 /// An Item kind owned by one Extension: `<extension>.<kind>`, as in
 /// `kubaos.suite`. Both halves are names (see [`is_valid_name`]).
@@ -338,7 +414,11 @@ pub struct Action {
     #[serde(default)]
     pub confirm: bool,
     /// The verbs the Action is known by, such as `remove`, `uninstall` and
-    /// `delete`; never the words of its title.
+    /// `delete`; never the words of its title, which never choose it. The
+    /// exception is a Contributed action on the kind `text`: on the menu's
+    /// row for the Selected text, the search finds it by its keywords alone,
+    /// so they may repeat its title's words, as `translate` does for
+    /// "Translate".
     #[serde(default)]
     pub keywords: Vec<String>,
     /// What sort of Action it is, which the Front end may draw differently.
@@ -682,6 +762,7 @@ struct KindFields {
     path: Option<PathBuf>,
     address: Option<String>,
     url: Option<String>,
+    text: Option<String>,
 }
 
 #[derive(Default)]
@@ -690,6 +771,7 @@ struct KindFieldsRef<'a> {
     path: Option<&'a Path>,
     address: Option<&'a str>,
     url: Option<&'a str>,
+    text: Option<&'a str>,
 }
 
 // The renames give the published protobuf schema the type's public name; no
@@ -714,6 +796,10 @@ struct ItemWire<'a> {
     app_only: bool,
     weak_keywords: &'a [String],
     yields: bool,
+    // HAZARD: `text` stays last, apart from the other kinds' fields. Fields
+    // are numbered by position: one put among them renumbers every field
+    // after it for a protobuf peer.
+    text: Option<&'a str>,
 }
 
 /// An Item as it arrives, before its kind's field and its Actions are checked.
@@ -749,6 +835,8 @@ pub(crate) struct ItemOwned {
     weak_keywords: Vec<String>,
     #[serde(default)]
     yields: bool,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 impl Serialize for Item {
@@ -772,6 +860,7 @@ impl Serialize for Item {
             app_only: self.app_only,
             weak_keywords: &self.weak_keywords,
             yields: self.yields,
+            text: fields.text,
         }
         .serialize(serializer)
     }
@@ -796,6 +885,7 @@ impl ItemOwned {
             path: self.path,
             address: self.address,
             url: self.url,
+            text: self.text,
         };
         let kind = ItemKind::from_wire(self.kind, fields)?;
         if self.identity.as_deref() == Some("") {
@@ -831,6 +921,7 @@ struct ItemRefWire<'a> {
     path: Option<&'a Path>,
     address: Option<&'a str>,
     url: Option<&'a str>,
+    text: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -845,6 +936,8 @@ struct ItemRefOwned {
     address: Option<String>,
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 impl Serialize for ItemRef {
@@ -857,6 +950,7 @@ impl Serialize for ItemRef {
             path: fields.path,
             address: fields.address,
             url: fields.url,
+            text: fields.text,
         }
         .serialize(serializer)
     }
@@ -870,6 +964,7 @@ impl TryFrom<ItemRefOwned> for ItemRef {
             path: wire.path,
             address: wire.address,
             url: wire.url,
+            text: wire.text,
         };
         Ok(ItemRef {
             id: wire.id,

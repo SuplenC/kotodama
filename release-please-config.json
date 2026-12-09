@@ -78,6 +78,11 @@
         { "type": "toml", "path": "/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'kotodama-system')].version" }
       ]
     },
+    "crates/kotodama-text-tools": {
+      "extra-files": [
+        { "type": "toml", "path": "/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'kotodama-text-tools')].version" }
+      ]
+    },
     "crates/kotodama-web-search": {
       "extra-files": [
         { "type": "toml", "path": "/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'kotodama-web-search')].version" }

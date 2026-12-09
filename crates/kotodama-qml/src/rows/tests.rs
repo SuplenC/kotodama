@@ -9,6 +9,7 @@ fn row(title: &str, highlights: &[u32]) -> Row {
         result: ResultRef {
             extension: "apps".into(),
             id: "x".into(),
+            selected_text: false,
         },
         own: Vec::new(),
         contributed: Arc::new([]),
@@ -106,6 +107,7 @@ fn the_action_panel_lists_the_items_own_actions_then_contributed_ones_under_thei
         alias: None,
         unavailable: None,
         primary: None,
+        selected_text: false,
     };
     let row = Row::from(shown);
     let panel: Vec<_> = row
@@ -209,6 +211,7 @@ fn an_unavailable_row_keeps_its_alias_badge_and_runs_nothing() {
         alias: Some("ff".into()),
         unavailable: Some("apps isn't running".into()),
         primary: None,
+        selected_text: false,
     };
 
     let row = Row::from(shown);
@@ -261,6 +264,7 @@ fn chosen(extension: &str, id: &str) -> Row {
             extension: extension.into(),
             id: id.into(),
         }),
+        selected_text: false,
     })
 }
 
@@ -492,6 +496,7 @@ fn listed(id: &str, highlights: &[u32]) -> Row {
     row.result = ResultRef {
         extension: "clipboard".into(),
         id: id.into(),
+        selected_text: false,
     };
     row
 }
@@ -705,4 +710,35 @@ fn a_listed_row_is_made_again_only_when_its_item_changed() {
     item.title = "Alps".into();
     assert!(row.relist("bookmarks", &item, &none, &[1, 2]));
     assert_eq!(row.title, "Alps");
+}
+
+#[test]
+fn a_row_of_the_selected_text_names_its_result_as_one() {
+    let reading = |selected_text| ShownResult {
+        extension: "calculator".into(),
+        item: Item {
+            id: "sum".into(),
+            kind: ItemKind::Namespaced(kotodama_protocol::NamespacedKind::new("calculator.sum").unwrap()),
+            title: "143,636".into(),
+            subtitle: None,
+            icon: None,
+            names: Vec::new(),
+            keywords: Vec::new(),
+            hidden: false,
+            app_only: false,
+            weak_keywords: Vec::new(),
+            yields: false,
+            identity: None,
+            actions: vec![Action::new("copy", "Copy")],
+        },
+        contributed: Vec::new(),
+        highlights: Vec::new(),
+        alias: None,
+        unavailable: None,
+        primary: None,
+        selected_text,
+    };
+
+    assert!(Row::from(reading(true)).result.selected_text);
+    assert!(!Row::from(reading(false)).result.selected_text);
 }

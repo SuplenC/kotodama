@@ -1431,11 +1431,18 @@ fn typing_waits_until_every_front_end_has_closed() {
     assert_eq!(*h.outputs.0.borrow(), [Output::Type("hello".into())]);
 }
 
+/// What a menu was asked to do since last asked: open or toggle.
+fn asked(menu: &FrontEnd) -> Vec<ToFrontEnd> {
+    (menu.drain().into_iter())
+        .filter(|message| matches!(message, ToFrontEnd::Toggle | ToFrontEnd::Open { .. }))
+        .collect()
+}
+
 #[test]
 fn open_and_toggle_go_to_one_menu_and_say_so_to_the_one_that_asked() {
     let mut h = Harness::new(vec![]);
-    let first = h.front_end();
-    let menu = h.front_end();
+    let first = h.menu();
+    let menu = h.menu();
     let command = h.front_end();
     first.drain();
     menu.drain();
@@ -1457,8 +1464,8 @@ fn open_and_toggle_go_to_one_menu_and_say_so_to_the_one_that_asked() {
         },
         ToFrontEnd::Toggle,
     ];
-    assert_eq!(menu.drain(), expected);
-    assert_eq!(first.drain(), []);
+    assert_eq!(asked(&menu), expected);
+    assert_eq!(asked(&first), []);
     assert_eq!(
         command.drain(),
         [ToFrontEnd::Reached { menus: 1 }, ToFrontEnd::Reached { menus: 1 }]
@@ -1468,8 +1475,8 @@ fn open_and_toggle_go_to_one_menu_and_say_so_to_the_one_that_asked() {
 #[test]
 fn open_and_toggle_go_to_the_menu_shown_last() {
     let mut h = Harness::new(vec![]);
-    let shown = h.front_end();
-    let other = h.front_end();
+    let shown = h.menu();
+    let other = h.menu();
     let command = h.front_end();
     h.front_end_sends(&shown, FromFrontEnd::Shown);
     shown.drain();
@@ -1477,24 +1484,42 @@ fn open_and_toggle_go_to_the_menu_shown_last() {
 
     h.front_end_sends(&command, FromFrontEnd::Toggle);
 
-    assert_eq!(shown.drain(), [ToFrontEnd::Toggle]);
-    assert_eq!(other.drain(), []);
+    assert_eq!(asked(&shown), [ToFrontEnd::Toggle]);
+    assert_eq!(asked(&other), []);
 }
 
 #[test]
 fn a_front_end_that_asked_for_a_menu_is_no_menu() {
     let mut h = Harness::new(vec![]);
-    let menu = h.front_end();
+    let menu = h.menu();
     let command = h.front_end();
-    let later = h.front_end();
+    let later = h.menu();
     h.front_end_sends(&later, FromFrontEnd::Toggle);
     menu.drain();
     later.drain();
 
     h.front_end_sends(&command, FromFrontEnd::Toggle);
 
-    assert_eq!(menu.drain(), [ToFrontEnd::Toggle]);
-    assert_eq!(later.drain(), []);
+    assert_eq!(asked(&menu), [ToFrontEnd::Toggle]);
+    assert_eq!(asked(&later), []);
+}
+
+// As `kotodama check`, connected as the keybind is pressed: the newest
+// Front end, which never asked for a menu, nor searched.
+#[test]
+fn a_front_end_that_never_searched_is_no_menu() {
+    let mut h = Harness::new(vec![]);
+    let menu = h.menu();
+    let check = h.front_end();
+    let command = h.front_end();
+    menu.drain();
+    check.drain();
+
+    h.front_end_sends(&command, FromFrontEnd::Toggle);
+
+    assert_eq!(asked(&menu), [ToFrontEnd::Toggle]);
+    assert_eq!(check.drain(), []);
+    assert_eq!(command.drain(), [ToFrontEnd::Reached { menus: 1 }]);
 }
 
 #[test]

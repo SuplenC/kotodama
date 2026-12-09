@@ -56,7 +56,7 @@ pub const DEFAULT_RETRY_MAX: Duration = Duration::from_secs(30);
 pub const DEFAULT_SETTLE: Duration = Duration::from_millis(50);
 
 /// The top-level tables of the config. Anything else is a problem.
-const TABLES: [&str; 12] = [
+const TABLES: [&str; 13] = [
     "paths",
     "search",
     "extensions",
@@ -69,6 +69,7 @@ const TABLES: [&str; 12] = [
     "quicklinks",
     "quicklink_defaults",
     "files",
+    "selected_text",
 ];
 
 /// The engine's settings, from the config's `[search]`, `[extensions]`,

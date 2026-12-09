@@ -78,9 +78,18 @@ impl Math {
         self.context.set_decimal_separator_style(separator.fend());
     }
 
+    pub fn separator(&self) -> DecimalSeparator {
+        self.separator
+    }
+
     /// Evaluates `query`. A `routed` query, typed after the `=` prefix, need
     /// not look like math.
     pub fn evaluate(&mut self, query: &str, routed: bool) -> Outcome {
+        self.evaluate_within(query, routed, BUDGET)
+    }
+
+    /// Evaluates `query` as [`Math::evaluate`] does, given up after `budget`.
+    pub fn evaluate_within(&mut self, query: &str, routed: bool, budget: Duration) -> Outcome {
         if !routed && !looks_like_math(query) {
             return Outcome::Nothing;
         }
@@ -89,7 +98,7 @@ impl Math {
         }
         let asked = self.rates.asked();
         let mut context = self.context.clone();
-        let deadline = Deadline(Instant::now() + BUDGET);
+        let deadline = Deadline(Instant::now() + budget);
         let result = fend_core::evaluate_with_interrupt(query, &mut context, &deadline);
         let result = match result {
             Ok(result) => result,
@@ -186,7 +195,7 @@ fn grouped_in_thousands(query: &str, separator: DecimalSeparator) -> bool {
 /// to [`SIGNIFICANT_DIGITS`] and its trailing zeros dropped:
 /// `26.0975900740 mi` is `26.097590074 mi`. A whole part longer than that
 /// keeps every digit, and loses its decimals.
-fn round(approximate: &str, decimal: u8) -> String {
+pub fn round(approximate: &str, decimal: u8) -> String {
     let bytes = approximate.as_bytes();
     let mut rounded = String::with_capacity(approximate.len());
     let mut copied = 0;

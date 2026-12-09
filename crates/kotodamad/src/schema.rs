@@ -9,7 +9,7 @@
 //! # Not here
 //!
 //! - Reading each key: its table's owner (`engine.rs`, `paths.rs`, `history.rs`, `empty_query.rs`,
-//!   `kind_order.rs`, `keywords.rs`, `configured.rs`, `apps.rs`).
+//!   `kind_order.rs`, `keywords.rs`, `configured.rs`, `apps.rs`, `selected_text.rs`).
 
 use std::fmt::Write as _;
 use std::io;
@@ -252,6 +252,28 @@ pub const KEYS: &[Key] = &[
         "quicklink_defaults.opener",
         None,
         "What opens a Quicklink's URL, the URL its last argument. Default: `xdg-open`.",
+    ),
+    key(
+        "selected_text.enabled",
+        Some("true"),
+        "Whether the text highlighted in any window is offered as the menu opens. Off, the Daemon \
+         never reads it, and no Extension gets it.",
+    ),
+    key(
+        "selected_text.fresh_seconds",
+        Some("30"),
+        "How long after it is highlighted the text is offered: 1 to 3600.",
+    ),
+    key(
+        "selected_text.refused",
+        Some("[]"),
+        "Extensions, by name, that never get the text, neither as the menu opens nor through their \
+         Actions on it.",
+    ),
+    key(
+        "selected_text.primary_action",
+        Some("\"web-search/search\""),
+        "The Action Enter runs on the row for the text, as \"<extension>/<action>\".",
     ),
 ];
 

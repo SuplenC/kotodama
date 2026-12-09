@@ -10,11 +10,15 @@
 //! # Owns
 //!
 //! Spawning an Extension as the Daemon does and reading what it sends;
-//! installing a Manifest; connecting a Front end.
+//! installing a Manifest; connecting a Front end; with feature
+//! `wayland-testing`, a faked compositor ([`compositor`]).
 //!
 //! # Not here
 //!
 //! Starting the Daemon itself, which each test does its own way.
+
+#[cfg(all(feature = "wayland-testing", target_os = "linux"))]
+pub mod compositor;
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -39,6 +43,7 @@ use kotodama_protocol::Hello;
 use kotodama_protocol::Item;
 use kotodama_protocol::ItemRef;
 use kotodama_protocol::Outcome;
+use kotodama_protocol::Reading;
 use kotodama_protocol::ToExtension;
 use kotodama_protocol::WireFormat;
 
@@ -168,6 +173,31 @@ impl Spawned {
             Ok(other) => unreachable!("only statuses arrive here, got {other:?}"),
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
                 panic!("the Extension said nothing of whether it is usable")
+            }
+        }
+    }
+
+    /// The Readings that answer the Selected text of the opening
+    /// `selected_text`, from each batch up to the one marked `done`.
+    ///
+    /// # Panics
+    ///
+    /// If the batches don't come in time, or another message comes first.
+    pub fn readings(&self, selected_text: u64) -> Vec<Reading> {
+        let mut read = Vec::new();
+        loop {
+            match self.recv() {
+                FromExtension::Readings {
+                    selected_text: id,
+                    readings,
+                    done,
+                } if id == selected_text => {
+                    read.extend(readings);
+                    if done {
+                        return read;
+                    }
+                }
+                other => panic!("expected the readings of {selected_text}, got {other:?}"),
             }
         }
     }

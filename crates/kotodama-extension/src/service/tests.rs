@@ -305,6 +305,45 @@ fn a_program_starts_as_a_service_found_on_the_managers_path() {
     assert!(call.fds.is_empty());
 }
 
+/// The `Description` a `StartTransientUnit` call in `call` gives its
+/// service, which the manager logs as the service starts.
+fn description(call: &[u8]) -> String {
+    let key = b"Description\0";
+    let at = call
+        .windows(key.len())
+        .position(|window| window == key)
+        .expect("a Description");
+    let signature = at + key.len();
+    assert_eq!(call[signature..signature + 3], [1, b's', 0], "a string");
+    let len_at = (signature + 3).next_multiple_of(4);
+    let len = u32::from_le_bytes(call[len_at..len_at + 4].try_into().unwrap()) as usize;
+    String::from_utf8(call[len_at + 4..len_at + 4 + len].to_vec()).unwrap()
+}
+
+// An Action on the Selected text opens a link made from the text; the
+// journal on disk must not keep it.
+#[test]
+fn a_service_is_described_by_its_app_alone_never_by_its_arguments() {
+    let bin = bin();
+    for (app_id, described) in [(None, "prog"), (Some("org.example.App"), "org.example.App")] {
+        let (manager, peer) = manager(session(bin.path()), |unit| job_removed(unit, "done"));
+        let argv = argv(&["prog", "https://example.com/search?q=the%20highlighted%20text"]);
+        let program = Program {
+            argv: &argv,
+            dir: None,
+            app_id,
+            output: None,
+        };
+
+        drop(start(manager, &program).unwrap());
+        let calls = peer.join().unwrap();
+        let call = start_call(&calls);
+
+        assert_eq!(call.bytes[0], b'l', "the fake reads little-endian calls");
+        assert_eq!(description(&call.bytes), described);
+    }
+}
+
 #[test]
 fn a_program_starts_in_the_directory_its_action_names() {
     let bin = bin();

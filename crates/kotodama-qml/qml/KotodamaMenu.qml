@@ -329,11 +329,15 @@ PanelWindow {
     // The Daemon types or pastes once the window is gone and focus is back
     // where the user came from, so it is told only after the window unmaps.
     property bool closing: false
-    // However the window opened, the Daemon is told, so the Empty query it
-    // shows is ranked for this time of day.
+    // However the window opened or closed, the Daemon is told: it ranks the
+    // Empty query for this time of day as it shows, and from the two it knows
+    // whether a `toggle` opens the menu, and that text highlighted meanwhile
+    // was highlighted in the menu.
     onVisibleChanged: {
         if (visible)
             search.shown();
+        else
+            search.hidden();
         if (!visible && closing) {
             closing = false;
             Qt.callLater(search.closed);

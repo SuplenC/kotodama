@@ -484,6 +484,7 @@ fn kind_variant(kind: &ItemKind) -> &'static str {
         ItemKind::Project { .. } => "Project",
         ItemKind::Window { .. } => "Window",
         ItemKind::Url { .. } => "Url",
+        ItemKind::Text { .. } => "Text",
         ItemKind::Namespaced(_) => "Namespaced",
     }
 }
@@ -493,7 +494,7 @@ fn every_value_and_item_kind_has_a_sample() {
     let values: BTreeSet<_> = values().iter().map(value_variant).collect();
     assert_eq!(values.len(), 6, "{values:?}");
     let kinds: BTreeSet<_> = items().iter().map(|item| kind_variant(&item.kind)).collect();
-    assert_eq!(kinds.len(), 7, "{kinds:?}");
+    assert_eq!(kinds.len(), 8, "{kinds:?}");
 }
 
 // The samples. Every field holds a value that isn't its default, and no two
@@ -564,6 +565,7 @@ fn items() -> Vec<Item> {
         item(project()),
         item(ItemKind::Window { address: "0x1".into() }),
         item(url()),
+        item(text()),
         item(ItemKind::Namespaced(NamespacedKind::new("kubaos.suite").unwrap())),
     ]
 }
@@ -596,6 +598,12 @@ fn project() -> ItemKind {
 fn url() -> ItemKind {
     ItemKind::Url {
         url: "https://example.org".into(),
+    }
+}
+
+fn text() -> ItemKind {
+    ItemKind::Text {
+        text: "+475,237 -331,601".into(),
     }
 }
 
@@ -669,6 +677,10 @@ fn to_extension() -> Vec<ToExtension> {
         ToExtension::Rejected {
             reason: "Item `a` has no Actions".into(),
         },
+        ToExtension::SelectedText {
+            id: 6,
+            text: "+475,237 -331,601".into(),
+        },
     ]
 }
 
@@ -711,6 +723,20 @@ fn from_extension() -> Vec<FromExtension> {
             action: "remove".into(),
             identities: vec!["app:firefox.desktop".into(), "app:gimp.desktop".into()],
         },
+        FromExtension::Readings {
+            selected_text: 6,
+            readings: vec![
+                Reading {
+                    item: item(ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap())),
+                    sort: "maths".into(),
+                },
+                Reading {
+                    item: item(text()),
+                    sort: "json".into(),
+                },
+            ],
+            done: true,
+        },
     ]
 }
 
@@ -723,6 +749,7 @@ fn from_front_end() -> Vec<FromFrontEnd> {
             result: ResultRef {
                 extension: "apps".into(),
                 id: "firefox".into(),
+                selected_text: false,
             },
             shown: 7,
             action: ActionRef {
@@ -759,6 +786,7 @@ fn from_front_end() -> Vec<FromFrontEnd> {
             field: "config".into(),
             text: "~/Down".into(),
         },
+        FromFrontEnd::Hidden,
     ]
 }
 
@@ -780,6 +808,7 @@ fn to_front_end() -> Vec<ToFrontEnd> {
                     extension: "shell".into(),
                     id: "open".into(),
                 }),
+                selected_text: true,
             }],
             scope: Some(Scope {
                 word: "emoji".into(),
@@ -801,6 +830,10 @@ fn to_front_end() -> Vec<ToFrontEnd> {
                 about: "history.half_life_days in ~/.config/kotodama/config.toml".into(),
                 message: "should be a number of days above 0".into(),
             }],
+            selected_text: Some(SelectedTextReaders {
+                sent_to: vec!["calculator".into()],
+                refused: vec!["notes".into()],
+            }),
         },
         ToFrontEnd::Close,
         ToFrontEnd::ActionFailed { message: "no".into() },

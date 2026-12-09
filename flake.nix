@@ -112,6 +112,9 @@
               grim
               imagemagick
               wtype
+              # Highlights text the way an app does, on the primary selection,
+              # and reads the clipboard back, for the Selected text's test
+              wl-clipboard
               # A session bus, for the fake notification service
               dbus
 

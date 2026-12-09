@@ -4,7 +4,8 @@
 //! # Owns
 //!
 //! - [`discover`] and [`watch`]: the Extensions on disk, and noticing when they change.
-//! - [`Found`]: an Extension found, with its triggers compiled, and [`Error`], why one is refused.
+//! - [`Found`]: an Extension found, with its triggers and Selected text patterns compiled, and
+//!   [`Error`], why one is refused.
 //! - [`Stamp`]: telling that a program changed.
 //!
 //! # Not here
@@ -50,6 +51,13 @@ pub enum Error {
         #[source]
         source: regex::Error,
     },
+    /// A Selected text pattern isn't a regex.
+    #[error("the Selected text pattern `{pattern}`")]
+    Pattern {
+        pattern: String,
+        #[source]
+        source: regex::Error,
+    },
 }
 
 impl Error {
@@ -59,10 +67,17 @@ impl Error {
             source,
         }
     }
+
+    fn pattern(pattern: &str, source: regex::Error) -> Self {
+        Error::Pattern {
+            pattern: pattern.to_owned(),
+            source,
+        }
+    }
 }
 
 /// An Extension found on disk or defined in the config, with its Live query
-/// triggers compiled.
+/// triggers and its Selected text patterns compiled.
 #[derive(Clone, Debug)]
 pub struct Found {
     pub manifest: Manifest,
@@ -71,6 +86,9 @@ pub struct Found {
     /// Daemon's directory.
     pub dir: PathBuf,
     pub triggers: Vec<Regex>,
+    /// The Manifest's `[selected_text]` patterns: the Selected text is sent
+    /// when one matches it.
+    pub patterns: Vec<Regex>,
     /// Set in its process's environment, from `[extensions.<name>] env`.
     pub env: BTreeMap<String, String>,
     /// Defined in the config rather than by a `manifest.toml`.
@@ -81,13 +99,14 @@ pub struct Found {
 }
 
 impl Found {
-    /// Refuses a Manifest whose Live query trigger doesn't compile, or that
-    /// takes the name the Daemon's own Results go by.
+    /// Refuses a Manifest whose Live query trigger or Selected text pattern
+    /// doesn't compile, or that takes the name the Daemon's own Results go
+    /// by.
     ///
     /// # Errors
     ///
     /// When the Manifest takes the Daemon's own name, or a Live query trigger
-    /// isn't a regex.
+    /// or a Selected text pattern isn't a regex.
     pub fn new(manifest: Manifest, dir: PathBuf) -> Result<Self, Error> {
         if manifest.name == OWN {
             return Err(Error::ReservedName);
@@ -98,10 +117,17 @@ impl Found {
             .flat_map(|live| &live.triggers)
             .map(|trigger| Regex::new(trigger).map_err(|err| Error::trigger(trigger, err)))
             .collect::<Result<_, _>>()?;
+        let patterns = manifest
+            .selected_text
+            .iter()
+            .flat_map(|selected| &selected.patterns)
+            .map(|pattern| Regex::new(pattern).map_err(|err| Error::pattern(pattern, err)))
+            .collect::<Result<_, _>>()?;
         Ok(Found {
             manifest,
             dir,
             triggers,
+            patterns,
             env: BTreeMap::new(),
             inline: false,
             command_from_config: false,

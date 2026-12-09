@@ -8,6 +8,7 @@ use crate::history::Settings;
 use crate::kind_order::KindOrder;
 use crate::paths::Overrides;
 use crate::problem::Report;
+use crate::selected_text;
 
 fn paths() -> Paths {
     Paths {
@@ -31,6 +32,7 @@ fn every_default_is_a_setting_the_daemon_reads_without_a_problem() {
     let history = Settings::from_config(&config, &mut report);
     let empty_query = EmptyQuery::from_config(&config, &mut report);
     let kinds = KindOrder::from_config(&config, &mut report);
+    let selected_text = selected_text::Settings::from_config(&config, &mut report);
 
     assert_eq!(report.into_problems(), []);
     assert_eq!(
@@ -43,6 +45,7 @@ fn every_default_is_a_setting_the_daemon_reads_without_a_problem() {
     assert_eq!(history, Settings::default());
     assert_eq!(empty_query, EmptyQuery::default());
     assert_eq!(kinds, KindOrder::default());
+    assert_eq!(selected_text, selected_text::Settings::default());
 }
 
 #[test]

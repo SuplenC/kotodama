@@ -107,6 +107,7 @@ impl From<ShownResult> for Row {
             result: ResultRef {
                 extension: shown.extension,
                 id: item.id,
+                selected_text: shown.selected_text,
             },
             own: item.actions,
             contributed: shown.contributed.into(),
@@ -130,6 +131,7 @@ impl Row {
             result: ResultRef {
                 extension: extension.to_owned(),
                 id: item.id.clone(),
+                selected_text: false,
             },
             own: item.actions.clone(),
             contributed,

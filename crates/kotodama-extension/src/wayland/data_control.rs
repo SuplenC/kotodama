@@ -8,6 +8,12 @@
 //! event queue dispatches to only implements [`DataControlHandler`] and
 //! names itself in [`delegate_data_control!`](crate::delegate_data_control).
 //!
+//! The clipboard's [`Offer`] lives as long as [`DataControlHandler::selected`]
+//! runs, and is destroyed once it returns. The primary selection's, the text
+//! highlighted last, is handed to [`DataControlHandler::primary_selected`] as
+//! a [`PrimaryOffer`], which is destroyed when it is dropped, so the handler
+//! keeps it only if it asks to read it later.
+//!
 //! # Owns
 //!
 //! Binding either protocol, setting the selection and serving pastes from
@@ -58,6 +64,12 @@ pub trait DataControlHandler: Sized + 'static {
     /// destroyed once this returns; read it with [`Offer::receive`] before.
     fn selected(&mut self, _offer: &Offer, _mimes: Vec<String>) {}
 
+    /// The primary selection, the text highlighted last, changed to
+    /// `offer`, offered as `mimes`, or was cleared (`None`). The offer is
+    /// destroyed when it is dropped: kept, it can be read with
+    /// [`Offer::receive`] until the next change. The default keeps none.
+    fn primary_selected(&mut self, _offer: Option<PrimaryOffer>, _mimes: Vec<String>) {}
+
     /// The compositor took the data device away: the clipboard can't be
     /// watched or set on this connection any more.
     fn finished(&mut self) {}
@@ -98,6 +110,15 @@ impl DataControl {
         Ok(DataControl::Wlr(manager, device))
     }
 
+    /// Whether the protocol bound tells of the primary selection:
+    /// wlr-data-control has done so only since its second version.
+    pub fn follows_primary(&self) -> bool {
+        match self {
+            DataControl::Ext(..) => true,
+            DataControl::Wlr(manager, _) => manager.version() >= 2,
+        }
+    }
+
     /// The protocol bound, for logs.
     pub fn protocol(&self) -> &'static str {
         match self {
@@ -133,7 +154,8 @@ impl DataControl {
     }
 }
 
-/// Something on the clipboard, offered by another client.
+/// Something on the clipboard or the primary selection, offered by another
+/// client.
 #[derive(Debug)]
 pub enum Offer {
     /// Offered over ext-data-control.
@@ -150,12 +172,34 @@ impl Offer {
             Offer::Wlr(offer) => offer.receive(mime, fd.as_fd()),
         }
     }
+}
 
+impl Offer {
     fn destroy(&self) {
         match self {
             Offer::Ext(offer) => offer.destroy(),
             Offer::Wlr(offer) => offer.destroy(),
         }
+    }
+}
+
+/// The primary selection's [`Offer`], owned by the handler that is given
+/// it, and destroyed when it is dropped. A wrapper rather than a `Drop` on
+/// [`Offer`], so an [`Offer`] can still be taken apart by value.
+#[derive(Debug)]
+pub struct PrimaryOffer(Offer);
+
+impl std::ops::Deref for PrimaryOffer {
+    type Target = Offer;
+
+    fn deref(&self) -> &Offer {
+        &self.0
+    }
+}
+
+impl Drop for PrimaryOffer {
+    fn drop(&mut self) {
+        self.0.destroy();
     }
 }
 
@@ -240,8 +284,13 @@ macro_rules! dispatch {
                         state.selected(&offer, mimes);
                         offer.destroy();
                     }
-                    // The primary selection is never read.
-                    $device_mod::Event::PrimarySelection { id: Some(offer) } => offer.destroy(),
+                    $device_mod::Event::PrimarySelection { id } => {
+                        let mimes = id
+                            .as_ref()
+                            .and_then(|offer| offer.data::<OfferMimes>())
+                            .map_or_else(Vec::new, OfferMimes::take);
+                        state.primary_selected(id.map(|offer| PrimaryOffer(Offer::$variant(offer))), mimes);
+                    }
                     $device_mod::Event::Finished => state.finished(),
                     _ => {}
                 }
@@ -337,3 +386,6 @@ macro_rules! delegate_data_control {
             [$source: $crate::wayland::SourceData] => $crate::wayland::DataControl);
     };
 }
+
+#[cfg(all(test, feature = "wayland-testing"))]
+mod tests;

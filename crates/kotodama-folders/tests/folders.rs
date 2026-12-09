@@ -624,3 +624,327 @@ fn a_config_without_folders_takes_every_item_away() {
         [folders.path().join("Projects/app").to_string_lossy()]
     );
 }
+
+/// A home with a fake `xdg-open` that records what it opens in `opened`, and the Extension on it,
+/// configured with `~/Projects`.
+fn with_opener(home: TempDir) -> (Folders, PathBuf) {
+    let bin = home.path().join("bin");
+    let out = home.path().join("opened");
+    let recorder = recorder(home.path(), &out);
+    executable(
+        &bin.join("xdg-open"),
+        &format!("#!/bin/sh\nexec '{}' \"$@\"\n", recorder.display()),
+    );
+    let path = path_before(&bin);
+    let mut folders = Folders::start_with_path(home, &path);
+    folders.configure(r#"folders = [{ path = "~/Projects", kind = "projects" }]"#);
+    (folders, out)
+}
+
+/// The URL the fake `xdg-open` was given, once it ran; it is ready for the next.
+fn opened(out: &Path) -> String {
+    let url = recorded(out).last().cloned().unwrap();
+    fs::remove_file(out).unwrap();
+    url
+}
+
+/// A repository at `~/Projects/<name>` with `remotes`, each a name and a URL.
+fn repo_with_remotes(home: &Path, name: &str, remotes: &[(&str, &str)]) -> PathBuf {
+    let dir = home.join("Projects").join(name);
+    repo(&dir);
+    for (remote, url) in remotes {
+        git::git(&dir, &["remote", "add", remote, url]);
+    }
+    dir
+}
+
+/// Sends `text` as the Selected text of opening `id`, and returns the Readings of the one batch
+/// that answers it, which says it is the last.
+fn readings(folders: &mut Folders, id: u64, text: &str) -> Vec<Reading> {
+    folders.send(ToExtension::SelectedText { id, text: text.into() });
+    match folders.recv() {
+        FromExtension::Readings {
+            selected_text,
+            readings,
+            done,
+        } => {
+            assert_eq!(selected_text, id);
+            assert!(done, "one batch answers it");
+            readings
+        }
+        other => panic!("expected readings, got {other:?}"),
+    }
+}
+
+/// The one Reading `text` has, of the sort `git`, whose id holds nothing of the text.
+fn reading(folders: &mut Folders, text: &str) -> Item {
+    let mut readings = readings(folders, 9, text);
+    assert_eq!(readings.len(), 1, "{text:?} has one Reading");
+    let reading = readings.remove(0);
+    assert_eq!(reading.sort, "git");
+    assert!(READING_SORTS.contains(&reading.sort.as_str()));
+    let trimmed = text.trim();
+    for part in trimmed.split(['/', '#', ':', '.']).filter(|part| part.len() > 1) {
+        assert!(!reading.item.id.contains(part), "the id holds {part:?}");
+    }
+    reading.item
+}
+
+fn copied(outcome: Outcome) -> String {
+    match outcome {
+        Outcome::Copy(Clipboard::Text(text)) => text,
+        other => panic!("expected a copy, got {other:?}"),
+    }
+}
+
+#[test]
+fn owner_repo_number_opens_its_issue_on_github_and_copies_its_url() {
+    let home = home();
+    repo(&home.path().join("Projects/app"));
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+
+    let item = reading(&mut folders, "  SuplenC/kotodama#42\n");
+
+    let url = "https://github.com/SuplenC/kotodama/issues/42";
+    assert_eq!(item.kind, ItemKind::Url { url: url.into() });
+    assert_eq!(item.title, "SuplenC/kotodama#42");
+    assert_eq!(item.subtitle.as_deref(), Some("Issue or pull request on GitHub"));
+    assert_eq!(item.identity, None);
+    assert_eq!(action_ids(&item), ["open", "copy-url"]);
+    assert_eq!(item.actions[0].title, "Open on GitHub");
+    assert!(item.keywords.iter().any(|keyword| keyword == "git"));
+    assert_eq!(folders.run(&item, "open"), Outcome::Close);
+    assert_eq!(opened(&out), url);
+    assert_eq!(copied(folders.run(&item, "copy-url")), url);
+}
+
+#[test]
+fn the_url_of_an_issue_pull_request_or_commit_opens_the_page_it_names() {
+    let home = home();
+    repo(&home.path().join("Projects/app"));
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+    let url = "https://gitlab.com/group/sub/app/-/merge_requests/7#note_1";
+
+    let item = reading(&mut folders, &format!("{url}\n"));
+
+    assert_eq!(item.title, "group/sub/app!7");
+    assert_eq!(item.subtitle.as_deref(), Some("Merge request on GitLab"));
+    assert_eq!(item.actions[0].title, "Open on GitLab");
+    assert_eq!(folders.run(&item, "open"), Outcome::Close);
+    assert_eq!(opened(&out), url);
+}
+
+#[test]
+fn a_url_that_leads_past_its_page_opens_and_copies_the_page_its_row_names() {
+    let home = home();
+    repo(&home.path().join("Projects/app"));
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+
+    let item = reading(
+        &mut folders,
+        "https://github.com/o/r/issues/1/../../../../evil/repo/issues/2?x=1",
+    );
+
+    let url = "https://github.com/o/r/issues/1";
+    assert_eq!(item.title, "o/r#1");
+    assert_eq!(item.kind, ItemKind::Url { url: url.into() });
+    assert_eq!(folders.run(&item, "open"), Outcome::Close);
+    assert_eq!(opened(&out), url);
+    assert_eq!(copied(folders.run(&item, "copy-url")), url);
+}
+
+#[test]
+fn a_bare_commit_sha_searches_github_for_it() {
+    let home = home();
+    repo(&home.path().join("Projects/app"));
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+
+    let item = reading(&mut folders, " 0053d5e\n");
+
+    let url = "https://github.com/search?q=0053d5e&type=commits";
+    assert_eq!(item.title, "0053d5e");
+    assert_eq!(item.kind, ItemKind::Url { url: url.into() });
+    assert_eq!(action_ids(&item), ["open", "copy-url"]);
+    assert_eq!(item.actions[0].title, "Search on GitHub");
+    assert_eq!(folders.run(&item, "open"), Outcome::Close);
+    assert_eq!(opened(&out), url);
+    assert_eq!(copied(folders.run(&item, "copy-url")), url);
+}
+
+#[test]
+fn a_bare_number_picks_among_the_projects_on_a_forge_the_one_worked_in_last_first() {
+    let home = home();
+    let older = repo_with_remotes(home.path(), "older", &[("origin", "git@github.com:me/older.git")]);
+    let newer = repo_with_remotes(
+        home.path(),
+        "newer",
+        &[
+            ("origin", "git@github.com:me/newer.git"),
+            ("upstream", "https://gitlab.com/them/newer.git"),
+        ],
+    );
+    git::git(&newer, &["worktree", "add", "-q", "-b", "side", "../newer-side"]);
+    repo_with_remotes(
+        home.path(),
+        "elsewhere",
+        &[("origin", "git@example.com:me/elsewhere.git")],
+    );
+    repo(&home.path().join("Projects/local"));
+    let now = std::time::SystemTime::now();
+    let index = |dir: &Path| fs::File::options().write(true).open(dir.join(".git/index")).unwrap();
+    index(&older).set_modified(now - Duration::from_secs(3600)).unwrap();
+    index(&newer).set_modified(now - Duration::from_secs(60)).unwrap();
+    let (mut folders, out) = with_opener(home);
+    folders.added();
+
+    let item = reading(&mut folders, "#123");
+    assert_eq!(item.kind, ItemKind::Text { text: "#123".into() });
+    assert_eq!(item.title, "#123");
+    assert_eq!(action_ids(&item), ["choose-repository"]);
+    folders.start_run(7, "choose-repository", item.to_ref(), BTreeMap::new());
+    let view = match folders.recv() {
+        FromExtension::PushView(view) => view,
+        other => panic!("expected push_view, got {other:?}"),
+    };
+    assert_eq!(folders.outcome(7, |_| false), Outcome::KeepOpen);
+
+    let ViewContent::List { items, filters_itself } = &view.content else {
+        panic!("expected a list View");
+    };
+    assert!(!filters_itself);
+    assert_eq!(
+        items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(),
+        ["them/newer", "me/older"]
+    );
+    assert_eq!(
+        items[0].kind,
+        ItemKind::Url {
+            url: "https://gitlab.com/them/newer/-/issues/123".into()
+        }
+    );
+    for row in items {
+        assert!(!row.id.contains("123"), "a row's id holds the number");
+        assert_eq!(action_ids(row), ["open", "copy-url"]);
+    }
+    folders.start_run(8, "open", items[1].to_ref(), BTreeMap::new());
+    assert_eq!(folders.recv(), FromExtension::PopView { view: view.id.clone() });
+    assert_eq!(folders.outcome(8, |_| false), Outcome::Close);
+    assert_eq!(opened(&out), "https://github.com/me/older/issues/123");
+}
+
+#[test]
+fn a_bare_number_has_no_reading_without_a_project_on_a_forge() {
+    let home = home();
+    repo_with_remotes(home.path(), "app", &[("origin", "git@example.com:me/app.git")]);
+    let (mut folders, _out) = with_opener(home);
+    folders.added();
+
+    assert!(readings(&mut folders, 3, "#123").is_empty());
+}
+
+#[test]
+fn text_that_is_no_git_reference_is_answered_with_no_reading() {
+    let home = home();
+    repo_with_remotes(home.path(), "app", &[("origin", "git@github.com:me/app.git")]);
+    let (mut folders, _out) = with_opener(home);
+    folders.added();
+
+    for (id, text) in [
+        (1, "1234567"),
+        (2, "deadbeef"),
+        (3, "#0"),
+        (4, "see #12"),
+        (5, "hello"),
+        (6, "1e10000"),
+    ] {
+        assert!(readings(&mut folders, id, text).is_empty(), "{text:?}");
+    }
+}
+
+#[test]
+fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
+    let manifest = Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
+    let found = kotodamad::discovery::Found::new(manifest, PathBuf::new()).expect("the patterns compile");
+    let sent = |text: &str| found.patterns.iter().any(|pattern| pattern.is_match(text));
+
+    for text in [
+        "SuplenC/kotodama#42",
+        "  g/sub/app#4\n",
+        "#123",
+        " #1 ",
+        "0053d5e",
+        "deadbee1",
+        "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6",
+        "https://github.com/o/r/issues/5",
+        "https://github.com/o/r/pull/6/files",
+        "https://github.com/o/r/commit/0053d5e6",
+        "https://gitlab.com/g/sub/r/-/merge_requests/8",
+        "https://codeberg.org/o/r/pulls/9\n",
+        "https://github.com/o/r/issues/5#issuecomment-123",
+        "https://github.com/o/r/pull/6/checks?tab=x#top",
+        "https://github.com/o/r/pull/6/commits/",
+        "https://gitlab.com/g/r/-/merge_requests/8/diffs#note_3",
+        "https://codeberg.org/o/r/pulls/9/files",
+    ] {
+        assert!(sent(text), "{text:?} isn't sent");
+    }
+    for text in [
+        "see SuplenC/kotodama#42",
+        "fix #12 now",
+        "#0",
+        "1234567",
+        "deadbeef",
+        "a1b2c3",
+        "0053D5E6",
+        "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d",
+        "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c60053d5e6f1a2b3c4d5e6f7a8b9c0d1e",
+        "commit 0053d5e",
+        "https://github.com/o/r",
+        "https://example.com/o/r/issues/1",
+        "https://github.com/o/r/issues/1/../../../../evil/repo/issues/2",
+        "https://github.com/o/r/issues/1/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/issues/2",
+        "https://github.com/o/r/pull/6/../../../../login/oauth/authorize?client_id=x",
+        "https://gitlab.com/g/r/-/issues/1/../../../../../evil/r/-/issues/2",
+        "https://codeberg.org/o/r/pulls/9/../../../evil/r/pulls/2",
+        "https://github.com/o/r/issues/5/files",
+        "https://github.com/o/r/issues/5#a/../../evil",
+        "https://github.com@evil.example/o/r/issues/1",
+        "https://user@github.com/o/r/issues/1",
+        "https://github.com.evil.example/o/r/issues/1",
+        "https://evil.example/github.com/o/r/issues/1",
+        "https://github.com:443/o/r/issues/1",
+        "https://gitlab.com:443/g/r/-/issues/1",
+        "https://codeberg.org:443/o/r/issues/1",
+        "and/or",
+        "The quick brown fox",
+    ] {
+        assert!(!sent(text), "{text:?} is sent");
+    }
+}
+
+#[test]
+fn the_patterns_send_a_sha_of_7_to_40_hex_digits_with_a_letter_and_a_digit() {
+    let manifest = Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
+    let found = kotodamad::discovery::Found::new(manifest, PathBuf::new()).expect("the patterns compile");
+    let sent = |text: &str| found.patterns.iter().any(|pattern| pattern.is_match(text));
+
+    for length in 1..=80 {
+        for split in 0..=length {
+            for (first, second) in [("1", "a"), ("a", "1"), ("0", "f")] {
+                let text = format!("{}{}", first.repeat(split), second.repeat(length - split));
+                let both = split > 0 && split < length;
+
+                assert_eq!(sent(&text), both && (7..=40).contains(&length), "{text:?}");
+            }
+            if split < length {
+                let text = format!("{}1{}", "a".repeat(split), "a".repeat(length - split - 1));
+
+                assert_eq!(sent(&text), length > 1 && (7..=40).contains(&length), "{text:?}");
+            }
+        }
+    }
+}

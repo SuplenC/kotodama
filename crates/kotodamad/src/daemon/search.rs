@@ -15,6 +15,7 @@
 
 use std::time::Instant;
 
+use kotodama_protocol::ActionRef;
 use kotodama_protocol::Item;
 use kotodama_protocol::Scope;
 use kotodama_protocol::ToExtension;
@@ -72,10 +73,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             self.update_problems();
         }
 
+        // The Empty query of the menu an open reads the Selected text for
+        // waits for it, so the menu gets it once, with its rows first.
+        let waits = self.awaits_selected_text().then_some(self.selected_menu).flatten();
         let ids: Vec<FrontEndId> = self
             .sessions
             .iter()
-            .filter(|(_, session)| session.update != Update::None)
+            .filter(|&(&id, session)| {
+                session.update != Update::None && !(waits == Some(id) && session.query.is_empty())
+            })
             .map(|(&id, _)| id)
             .collect();
         if !ids.is_empty() {
@@ -153,6 +159,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             self.broadcast(|| ToFrontEnd::Status {
                 down: self.down.clone(),
                 problems: self.problems.sent.clone(),
+                selected_text: self.readers.clone(),
             });
         }
     }
@@ -244,7 +251,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         // Up to here the candidates are in slot order.
         let indexed = self.add_verb_matches(&mut session, &mut candidates);
         let fallbacks = self.add_live(&session, &mut candidates);
-        self.add_own(&session, &mut candidates);
+        self.add_own(&mut session, &mut candidates);
         let indexed = self.add_near_misses(&mut session, &mut candidates, indexed, narrow, fresh);
         let primary = self.learn(&mut session, &mut candidates, indexed, now);
         self.add_fallbacks(&mut session, &mut candidates, fallbacks, now);
@@ -276,16 +283,18 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         self.lead_with_direct_picks(&session, &mut candidates);
 
         let ranked: Vec<Candidate> = answers.into_iter().chain(kept).chain(candidates).collect();
-        let results = ranked
-            .iter()
-            .filter_map(|candidate| {
-                let primary = primary
-                    .as_ref()
-                    .filter(|(source, _)| *source == candidate.source)
-                    .map(|(_, action)| action.as_str());
-                self.row(&session, candidate.source, primary)
-            })
-            .collect();
+        // Room for every row at once: a row is over 400 bytes, and a Vec
+        // grown as it fills can copy the rows made so far each time it
+        // doubles, as much as 6% of the instructions of sending the rows
+        // again (`item_resent`).
+        let mut results = Vec::with_capacity(ranked.len());
+        results.extend(ranked.iter().filter_map(|candidate| {
+            let primary = primary
+                .as_ref()
+                .filter(|(source, _)| *source == candidate.source)
+                .map(|(_, action)| action.as_str());
+            self.row(&session, candidate.source, primary)
+        }));
         let shown = ranked
             .iter()
             .map(|candidate| (candidate.source, candidate.standing == Standing::Answer))
@@ -303,16 +312,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             Some((*source, action.to_owned()))
         });
         let shown = session.shown.clone();
-        let results = shown
-            .iter()
-            .filter_map(|&(source, _)| {
-                let primary = alias_primary
-                    .as_ref()
-                    .filter(|(named, _)| *named == source)
-                    .map(|(_, action)| action.as_str());
-                self.row(session, source, primary)
-            })
-            .collect();
+        // Room for every row at once, as for a search.
+        let mut results = Vec::with_capacity(shown.len());
+        results.extend(shown.iter().filter_map(|&(source, _)| {
+            let primary = alias_primary
+                .as_ref()
+                .filter(|(named, _)| *named == source)
+                .map(|(_, action)| action.as_str());
+            self.row(session, source, primary)
+        }));
         session.send_results(shown, results, app_scope, false);
     }
 
@@ -354,10 +362,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         session.verb = None;
         session.by_verb.clear();
         session.subject = None;
-        let results = ranked
-            .iter()
-            .filter_map(|&source| self.row(session, source, None))
-            .collect();
+        session.plain_action = None;
+        // Room for every row at once, as for a search.
+        let mut results = Vec::with_capacity(ranked.len());
+        results.extend(ranked.iter().filter_map(|&source| self.row(session, source, None)));
         let shown = ranked.into_iter().map(|source| (source, false)).collect();
         session.send_results(shown, results, app_scope, fresh);
     }
@@ -522,8 +530,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Adds the Daemon's own Items that match the session's query to
-    /// `candidates`. In an app, none: it shows its Extension's Items alone.
-    pub(super) fn add_own(&mut self, session: &Session, candidates: &mut Vec<Candidate>) {
+    /// `candidates`, the Selected text's rows among them. In an app, none:
+    /// it shows its Extension's Items alone.
+    pub(super) fn add_own(&mut self, session: &mut Session, candidates: &mut Vec<Candidate>) {
         let own = match session.reach {
             Reach::Root => &self.own[..],
             Reach::App(_) => &[],
@@ -543,6 +552,50 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     len,
                 ));
             }
+        }
+        self.add_selected_text(session, candidates);
+    }
+
+    /// Adds the Selected text's rows that match the session's query to
+    /// `candidates`, as the Daemon's own Results are matched: a Reading by
+    /// its title and keywords, the plain row by the keywords of its Actions,
+    /// the one whose keyword matches best becoming what Enter runs. In an
+    /// app, or in a menu the text wasn't read for, none.
+    fn add_selected_text(&mut self, session: &mut Session, candidates: &mut Vec<Candidate>) {
+        session.plain_action = None;
+        if session.reach != Reach::Root || !self.selected_rows_in(session) {
+            return;
+        }
+        let filter = session.folded.filter();
+        for n in 0..self.readings.len() as u32 {
+            let (Some(haystack), Some((_, item))) = (self.readings.haystack(n), self.readings.get(n)) else {
+                continue;
+            };
+            if let Some((score, matched)) = haystack.score(&session.pattern, &mut self.matcher, filter)
+                && let Some(tier) = self.tiers.item(haystack, item, &session.folded, matched)
+            {
+                let len = item.title.chars().count() as u32;
+                let kind = self.kinds.place(&item.kind);
+                candidates.push(Candidate::new(Source::Reading(n), tier, kind, score, len));
+            }
+        }
+        let Some(plain) = &self.plain else {
+            return;
+        };
+        let mut best: Option<(Tier, u32, &ActionRef)> = None;
+        for (action, haystack) in plain.actions() {
+            if let Some((score, matched)) = haystack.score(&session.pattern, &mut self.matcher, filter)
+                && let Some(tier) = self.tiers.item(haystack, plain.item(), &session.folded, matched)
+                && best.is_none_or(|(best, best_score, _)| (tier, score) > (best, best_score))
+            {
+                best = Some((tier, score, action));
+            }
+        }
+        if let Some((tier, score, action)) = best {
+            let len = plain.item().title.chars().count() as u32;
+            let kind = self.kinds.place(&plain.item().kind);
+            candidates.push(Candidate::new(Source::SelectedText, tier, kind, score, len));
+            session.plain_action = Some(action.clone());
         }
     }
 
@@ -646,7 +699,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     let len = own.haystack.title.len() as u32;
                     (own.haystack.texts(), len, kinds.place(&own.item.kind))
                 }
-                Source::Live(..) | Source::Unavailable => return None,
+                Source::Live(..) | Source::Reading(_) | Source::SelectedText | Source::Unavailable => return None,
             };
             tiers
                 .near_miss_texts(texts, folded)
@@ -744,6 +797,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         self.frecencies = frecencies;
         for candidate in &mut candidates[indexed..] {
+            // The Selected text's rows carry no Frecency of their own.
+            if matches!(candidate.source, Source::Reading(_) | Source::SelectedText) {
+                continue;
+            }
             if let Some((extension, item)) = self.item(session, candidate.source) {
                 candidate.picked(self.frecency(extension, &item, when));
             }
@@ -758,7 +815,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             let extension = match candidate.source {
                 Source::Indexed(slot) => Some(slot.extension()),
                 Source::Live(extension, _) => Some(extension),
-                Source::Own(_) | Source::Unavailable => None,
+                Source::Own(_) | Source::Reading(_) | Source::SelectedText | Source::Unavailable => None,
             };
             let boost = extension.and_then(|extension| self.boosts.get(extension.0).copied());
             candidate.score(lift_threshold, boost.unwrap_or_default());

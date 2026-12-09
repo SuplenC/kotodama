@@ -10,7 +10,7 @@ kotodama extension check notes
 ln -s "$PWD/notes" ~/.config/kotodama/extensions/notes
 ```
 
-`new` writes a small Extension that offers one Item and answers one Live query. `check` starts it as the Daemon would, plays the Daemon's part for a moment, and says in plain words what the Daemon would refuse. Run `check` after every change: `--query <text>` types a Live query, and `--run <id>` runs the primary Action of an Item or Live result. Once the directory is linked, the Daemon picks the Extension up without a restart; type `notes hello` in the menu.
+`new` writes a small Extension that offers one Item and answers one Live query. `check` starts it as the Daemon would, plays the Daemon's part for a moment, and says in plain words what the Daemon would refuse. Run `check` after every change: `--query <text>` types a Live query, `--run <id>` runs the primary Action of an Item or Live result, and `--selected-text <text>` sends that text as the Selected text when one of your `[selected_text]` patterns matches it, then checks your Readings as the Daemon does; the report names them by id and sort, never the text or a title. Once the directory is linked, the Daemon picks the Extension up without a restart; type `notes hello` in the menu.
 
 Three complete examples show more:
 
@@ -28,7 +28,7 @@ An Extension is a directory holding a `manifest.toml` and whatever it runs. The 
 
 The lifecycle:
 
-1. The Daemon reads the Manifest. It refuses one that doesn't parse, whose trigger isn't a valid regular expression, or that is named `kotodama`, and logs why.
+1. The Daemon reads the Manifest. It refuses one that doesn't parse, whose trigger or Selected text pattern isn't a valid regular expression, or that is named `kotodama`, and logs why.
 2. It starts `command` from the Extension's directory, with stdin and stdout as pipes and stderr going to the Daemon's log. A relative program path is resolved against the directory and never looked up on `PATH`. So `command = ["python3", "x.py"]` fails: use a script with a `#!` line, made executable.
 3. Both sides send a hello within 5 seconds, and settle on a Wire format.
 4. The Daemon sends the Extension's config table. The Extension answers with its Items, if it has any, and from then on handles messages as they come.
@@ -58,6 +58,9 @@ triggers = ['^#\w+$']
 debounce_ms = 0
 fallback = false
 
+[selected_text]
+patterns = ['^#\w+$']
+
 [[contributed_actions]]
 kind = "file"
 id = "add-to-notes"
@@ -70,6 +73,7 @@ confirm = false
 - `command` runs from the Extension's directory, as above.
 - `word`, `title`, `icon`, `about`, `examples`, `commands` and `in_search` describe its app (see [Apps](#apps-and-where-items-show)).
 - `[live_query]` asks for Live queries. It needs at least one of `prefixes`, `triggers` or `fallback` (see [Live queries](#live-queries)).
+- `[selected_text]` asks for the Selected text, the text the user highlighted before opening the menu, when it matches one of `patterns` (see [Readings of the Selected text](#readings-of-the-selected-text)).
 - `[[contributed_actions]]` offers an Action on other Extensions' Items: on every Item of a `kind`, or, with `targeted = true` in place of `kind`, on the Results whose Identity the Extension names while it runs (see [Actions](#actions)).
 - `action_catalog` lets the Extension read the Action catalog, and propose Actions from it (see [Trust](#trust)).
 
@@ -108,7 +112,8 @@ Both sides use the fastest format they share, in the order postcard, protobuf, m
 - a message that doesn't decode, such as an Item missing its kind's field, or with no Actions;
 - an Item of another Extension's kind;
 - `request_action_catalog` without `action_catalog = true`;
-- `target_action` for an Action the Manifest doesn't declare with `targeted = true`.
+- `target_action` for an Action the Manifest doesn't declare with `targeted = true`;
+- a Reading whose `sort` isn't a name, whose Item has another Extension's kind, or whose id one of your Items, Live results, View Items or other Readings of the opening has (see [Readings of the Selected text](#readings-of-the-selected-text)).
 
 It also says when it takes a message but drops part of it, and keeps the rest:
 
@@ -133,7 +138,8 @@ Items are what the search finds as you type. The Daemon indexes them and ranks t
   - `app` needs `desktop_id`;
   - `file`, `folder` and `project` need `path`;
   - `window` needs `address`;
-  - `url` needs `url`.
+  - `url` needs `url`;
+  - `text` needs `text`, the text whole: plain text, such as a note or a clipboard entry, which Contributed actions on `text` act on.
 
   Other Extensions offer Contributed actions by kind, so a file is better as a `file` than as a kind of your own. Any other kind is named `<name>.<kind>`, as in `notes.note`.
 - `title`, and optionally `subtitle` and `icon`.
@@ -177,7 +183,7 @@ An Action can also carry:
 - `shortcut`: a key binding such as `"ctrl+o"`, which runs the Action without opening the Action panel. It needs Ctrl, Alt or Super, since a bare key types into the search. The menu keeps `ctrl+k`, `ctrl+n`, `ctrl+p`, `ctrl+z` and `ctrl+shift+backspace` for itself, and the Daemon drops an Action's binding to one of them and rejects it (see [Talking to the Daemon](#talking-to-the-daemon)).
 - `confirm: true`: for an Action that can't be undone, such as deleting something or powering off. The menu asks in its footer and runs the Action on a second Enter only, so you need no form of your own.
 - `role`: what sort of Action it is, so a Front end can draw each sort its own way: `"normal"` (the default), `"destructive"` for one that removes or destroys something, such as uninstalling an app, or `"form"` for one that pushes a form View of your own. An Action that is both destructive and a form is `"destructive"`. The Action panel lists the primary Action first, then the Item's other Actions, then the Contributed ones, then every destructive one but the primary. The Daemon reports `"form"` by itself for an Action whose required Arguments the query hasn't filled, as it will ask for them in a form, unless it is destructive. `role` is how the Action looks; whether it asks first is `confirm`, so a destructive Action that can't be undone sets both. In Rust, `Action::new("remove", "Remove").role(ActionRole::Destructive).confirm()`.
-- `keywords`: the verbs the Action is known by, such as `["remove", "uninstall", "delete"]`, never the words of its title, which choose it from what is typed. In `remove chrome`, or `chrome remove`, `remove` is the verb and the rest of the query finds the Results: each that offers an Action with that keyword, its own or a Contributed one, ranks as `chrome` alone would rank it, and Enter runs that Action on it. A word names a keyword whole, or by its first three letters or more (`rem chrome`). A verb alone chooses nothing, and the words of an Action's title never choose it, so pick keywords the user would type and that start no common word of a title. The Front end is told which Action Enter runs on each Result. A pick through a verb teaches the query's Learned choice, but adds nothing to how much the Result is used.
+- `keywords`: the verbs the Action is known by, such as `["remove", "uninstall", "delete"]`, never the words of its title, which choose it from what is typed. In `remove chrome`, or `chrome remove`, `remove` is the verb and the rest of the query finds the Results: each that offers an Action with that keyword, its own or a Contributed one, ranks as `chrome` alone would rank it, and Enter runs that Action on it. A word names a keyword whole, or by its first three letters or more (`rem chrome`). A verb alone chooses nothing, and the words of an Action's title never choose it, so pick keywords the user would type and that start no common word of a title. The exception is a Contributed action on `text`: on the menu's row for the Selected text, the search finds it by its keywords alone, so they may repeat its title's words, as `translate` does for "Translate" (see [Readings of the Selected text](#readings-of-the-selected-text)). The Front end is told which Action Enter runs on each Result. A pick through a verb teaches the query's Learned choice, but adds nothing to how much the Result is used.
 
 **Withdrawing a pick.** Running an Action counts as picking its Result, which raises it in the ranking. When the run turns out to be a mistake, as when an app the Action launched closed again at once, send `{"withdraw_pick": {"invocation": 7}}` within a minute. The History is then as if the user had never picked it.
 
@@ -225,6 +231,43 @@ Answer with `live_results`, in one batch or several, and mark the last one `done
 - The Daemon keeps at most 500 results per query.
 
 Results that arrive late never move a row the user is looking at once the selection has moved or 150 ms have passed.
+
+## Readings of the Selected text
+
+Highlight text in any window and open the menu: the first Results are what can be done with that text, such as a sum, a link to open or a date in another form. The text is the **Selected text**, and what an Extension recognises in it is a **Reading**.
+
+Sign up in the Manifest with the patterns of the text you can read, regular expressions in Rust's `regex` syntax, as a Live query's triggers:
+
+```toml
+[selected_text]
+patterns = ['^[\s\d.,+\-−*/×÷^%()]*\d[\d.,]*[\s+\-−*/×÷^%()][\s\d.,+\-−*/×÷^%()]*\d[\s\d.,+\-−*/×÷^%()]*$']
+```
+
+A pattern matches anywhere in the text unless you anchor it. `[selected_text]` needs at least one, and the Daemon refuses a Manifest whose pattern isn't a regular expression. When the menu opens plainly (`kotodama toggle`, or `kotodama open` with no query, View or app) and the user highlighted text in another window within the last 30 seconds, the Daemon reads it and sends it to each Extension with a pattern that matches:
+
+```json
+{"selected_text": {"id": 6, "text": "+475,237 -331,601"}}
+```
+
+The text is whole, at most 64 kB, and never only whitespace. Answer with `readings` and the same id, in one batch or several, and mark the last one `done`, even when you found nothing: the menu waits for every Extension it asked, for 30 ms at most, so that the Readings are in its first frame. One that comes later shows as a Late Result.
+
+```json
+{"readings": {"selected_text": 6, "done": true, "readings": [
+  {"sort": "maths",
+   "item": {"id": "sum", "kind": "calculator.sum", "title": "143,636", "subtitle": "475,237 − 331,601",
+            "keywords": ["sum"],
+            "actions": [{"id": "copy", "title": "Copy Result"}, {"id": "paste", "title": "Paste Result"}]}}
+]}}
+```
+
+- `item` is an ordinary Item, of one of your kinds or a shared kind such as `text`. Its title is the result, its subtitle what it was read from, and its `keywords` the words that find it once the user types, such as `sum` or `json`: the search finds a Reading by its title, names and keywords, never by its subtitle. Its id and title are yours: the History never keeps them. Give it an id of its own, so your `run_action` tells it from your other Results: the Daemon rejects a Reading whose id one of your Items, Live results or View Items has, or another of your Readings of that opening. Its row runs the Reading for as long as it shows, even when you send a Result of the same id after it, and nothing reaches a Reading by its id alone: not the Fixed menu, an Alias or the History. The Daemon takes up to 16 Readings from you per opening and drops the rest. The menu gets the title, the subtitle and the link, path or text of the kind cut to their first kilobyte, and none of the names and keywords; your `run_action` gets the kind whole.
+- Its Actions are yours alone: no Contributed action reaches a Reading, of any kind, `text` included, so what you read from the text goes to no other Extension.
+- Its primary Action, "Copy Result", copies the result (`{"copy": {"text": "143636"}}`), which closes the menu, and its second, "Paste Result", pastes it (`{"paste": {"text": "143636"}}`), which replaces the highlight where the window allows it. A Reading that opens something, such as a link, opens it on Enter instead.
+- `sort` says what you recognised: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date` or `maths`, from most specific to least, which is the order the menu shows Readings in until the user's picks say otherwise; or a lowercase name of your own, shown after those. The Empty query shows the first two Readings in that order, above the row for the text itself; the others show once the user types a word that finds them. The History keeps which sort the user picked for which sorts were on offer, and nothing of the text.
+- Each opening has its own id, and there is no cancel: once the menu hides, Readings for an old id are dropped, as are Readings for an id the Daemon didn't send you and Readings sent after your `done`, and you are told nothing.
+- Hold nothing of the text itself once you have answered. An Action may run on a Reading after that, and you are not told when the menu hides, so you may hold a Reading's results, what its Actions need, until an Action runs on one of them, the next `selected_text` arrives, or ten minutes of real time pass, suspend included, whichever comes first. Better, where it fits: give the Reading an Item that carries its own input in its kind (`text`, `url` or `file`), which `run_action` hands back, and hold nothing. In Rust, `kotodama_extension::readings` has both halves of a Reading that holds its results: `result_actions()` gives Copy Result and Paste Result, and `Kept` holds their Outcomes, without the text, and forgets them all once one is taken, at `forget()`, which you call as the next `selected_text` arrives, or ten minutes after the answer, a suspend counted in, so a machine resumed past them holds nothing.
+
+Below the Readings, the menu shows a row of its own for the text itself, of the shared kind `text`. Offer an Action on it as on any kind, with `kind = "text"` under `[[contributed_actions]]`: translate, define, a transform. You get the text whole in `run_action`'s `item`, and only when the user runs your Action.
 
 ## Views
 
@@ -296,5 +339,6 @@ An Extension is a program running as you, with your files, your network and your
 
 - **Some Extensions see what you type.** One with a trigger such as `'.*'`, or with `fallback = true`, is sent much of what you type into the menu, including what you type looking for something else. One with only prefixes sees a query only after its prefix, or inside its app.
 - **The Action catalog shows every Action to an Extension that asks.** An Extension with `action_catalog = true` reads the title, Item kind and Arguments of every Action on offer, though never the Items. The AI Extension uses this to propose an Action for a request in plain words, and sends the catalog to the model it asks. So your Actions' titles and Arguments may leave the machine; keep secrets out of them. A proposed Action runs only once the user confirms it.
+- **Some Extensions get the Selected text.** One with `[selected_text]` is sent what you highlighted in any window, whenever its patterns match and you open the menu soon after; one with a Contributed action on `text` gets that text when you run its Action on the menu's row for it. `kotodama check` lists every Extension that gets it either way, and `[selected_text] refused = ["<name>"]` in the config refuses one by name: it is never sent the text, and its Actions on `text` aren't offered on that row. The Daemon keeps none of the text, and an Extension holds none of it once it has answered, only what a Reading's Actions need, for ten minutes at most; a result you copy from a Reading is an ordinary copy, and the clipboard history may keep it. `[selected_text] enabled = false` turns the Selected text off for every Extension. There is no prompt to approve one.
 - **A Contributed action sees the Items it runs on.** It gets the id, kind and kind field of another Extension's Item, such as a file's path, when the user runs it, and nothing more.
 - **The Daemon checks what an Extension says.** It rejects Items of another Extension's kind, and catalog reads the Manifest didn't ask for. It doesn't limit what the program itself does.

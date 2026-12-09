@@ -7,6 +7,9 @@
 #[path = "support/harness.rs"]
 #[expect(dead_code, reason = "each test uses part of the harness")]
 mod harness;
+#[path = "support/selected.rs"]
+#[expect(dead_code, reason = "each test uses part of the desk")]
+mod selected;
 
 use std::time::Duration;
 
@@ -19,6 +22,7 @@ use kotodamad::rank::Matched;
 use kotodamad::rank::Query;
 use kotodamad::rank::Tier;
 use kotodamad::rank::Tiers;
+use selected::*;
 
 const DAY: Duration = Duration::from_hours(24);
 
@@ -1852,6 +1856,208 @@ fn a_boost_counts_for_live_query_results() {
 
     assert_eq!(rows(""), ["Zebra one", "Zebra two"]);
     assert_eq!(rows("[extensions.notes]\nboost = 2\n"), ["Zebra two", "Zebra one"]);
+}
+
+// The Selected text: its Readings and the plain row, on the Empty query and
+// once the user types.
+
+/// A desk with an app, the calculator, which reads sums and dates, and a
+/// translator for any text, all up.
+fn selection(config: &str) -> (Desk, Ext) {
+    let mut d = desk_with(
+        vec![
+            plain("apps"),
+            reader("calculator", &[r"\d"]),
+            text_action("translate", "translate", "Translate", &["translate"]),
+        ],
+        config,
+    );
+    let apps = d.h.up(0);
+    let calculator = d.h.up(1);
+    d.h.up(2);
+    d.h.add(&apps, vec![app("Firefox")]);
+    d.menu.drain();
+    (d, calculator)
+}
+
+/// Opens on `text`, and has the calculator answer with `readings`. Returns
+/// the titles of the rows the menu opens on.
+fn opened_on(d: &mut Desk, calculator: &Ext, text: &str, readings: Vec<Reading>) -> Vec<String> {
+    let id = d.open_on(text, SECOND);
+    d.readings(calculator, id, readings);
+    row_titles(&d.rows()).into_iter().map(str::to_owned).collect()
+}
+
+fn sum() -> Reading {
+    reading("calculator", "sum", "143,636", "maths", &["sum"])
+}
+
+fn day() -> Reading {
+    reading("calculator", "day", "Tuesday", "date", &["day"])
+}
+
+fn link() -> Reading {
+    reading("calculator", "link", "example.org", "link", &["open"])
+}
+
+/// Picks the calculator's Reading `id` once, on a menu opened on `text`,
+/// then waits a day.
+fn pick_reading(d: &mut Desk, calculator: &Ext, text: &str, readings: Vec<Reading>, id: &str) {
+    opened_on(d, calculator, text, readings);
+    d.run("calculator", id, "calculator", "copy");
+    d.show_and_hide();
+    d.h.advance(DAY);
+}
+
+#[test]
+fn readings_come_first_on_the_empty_query_most_specific_first_then_the_plain_row() {
+    let (mut d, calculator) = selection("");
+
+    let rows = opened_on(&mut d, &calculator, "1 example.org", vec![sum(), link()]);
+
+    assert_eq!(rows[..3], ["example.org", "143,636", "1 example.org"]);
+    assert!(rows[3..].contains(&"apps".to_owned()), "{rows:?}");
+}
+
+#[test]
+fn the_empty_query_holds_at_most_two_readings_above_the_plain_row() {
+    let (mut d, calculator) = selection("");
+
+    let rows = opened_on(&mut d, &calculator, "1 example.org", vec![sum(), day(), link()]);
+
+    assert_eq!(rows[..3], ["example.org", "Tuesday", "1 example.org"]);
+    assert!(!rows.contains(&"143,636".to_owned()), "{rows:?}");
+    assert_eq!(row_titles(&d.typed("sum")), ["143,636"]);
+}
+
+#[test]
+fn with_no_reading_the_plain_row_is_the_first_result() {
+    let (mut d, calculator) = selection("");
+
+    let rows = opened_on(&mut d, &calculator, "42", vec![]);
+
+    assert_eq!(rows[0], "42");
+}
+
+fn own_sort(id: &str, title: &str, sort: &str) -> Reading {
+    reading("calculator", id, title, sort, &[])
+}
+
+#[test]
+fn a_sort_of_its_own_ranks_after_the_known_ones() {
+    let (mut d, calculator) = selection("");
+
+    let rows = opened_on(&mut d, &calculator, "42", vec![own_sort("a", "Alpha", "alpha"), sum()]);
+
+    assert_eq!(rows[..3], ["143,636", "Alpha", "42"]);
+}
+
+#[test]
+fn sorts_of_their_own_rank_by_name_then_as_they_came() {
+    let (mut d, calculator) = selection("");
+
+    let rows = opened_on(
+        &mut d,
+        &calculator,
+        "42",
+        vec![
+            own_sort("z", "Zeta", "zeta"),
+            own_sort("a2", "Alpha 2", "alpha"),
+            own_sort("a1", "Alpha 1", "alpha"),
+        ],
+    );
+
+    assert_eq!(rows[..3], ["Alpha 2", "Alpha 1", "42"]);
+}
+
+#[test]
+fn habit_puts_the_sort_picked_for_these_sorts_first() {
+    let (mut d, calculator) = selection("");
+    pick_reading(&mut d, &calculator, "1", vec![sum(), day()], "sum");
+
+    let rows = opened_on(&mut d, &calculator, "2", vec![sum(), day()]);
+
+    assert_eq!(rows[..2], ["143,636", "Tuesday"]);
+}
+
+#[test]
+fn habit_under_other_sorts_moves_nothing() {
+    let (mut d, calculator) = selection("");
+    pick_reading(&mut d, &calculator, "1", vec![sum(), link()], "sum");
+
+    let rows = opened_on(&mut d, &calculator, "2", vec![sum(), day()]);
+
+    assert_eq!(rows[..2], ["Tuesday", "143,636"]);
+}
+
+#[test]
+fn one_stray_pick_moves_a_sort_only_as_far_as_its_frecency_carries_it() {
+    let (mut d, calculator) = selection("");
+    for _ in 0..3 {
+        pick_reading(&mut d, &calculator, "1", vec![sum(), day()], "sum");
+    }
+    pick_reading(&mut d, &calculator, "1", vec![sum(), day()], "day");
+
+    let rows = opened_on(&mut d, &calculator, "2", vec![sum(), day()]);
+
+    assert_eq!(rows[..2], ["143,636", "Tuesday"]);
+}
+
+#[test]
+fn once_typed_readings_rank_as_ordinary_results() {
+    let (mut d, calculator) = selection("");
+    opened_on(&mut d, &calculator, "1", vec![sum(), day()]);
+
+    assert_eq!(row_titles(&d.typed("sum")), ["143,636"]);
+    assert_eq!(row_titles(&d.typed("fire")), ["Firefox"]);
+    assert_eq!(row_titles(&d.typed("json")), Vec::<&str>::new());
+}
+
+#[test]
+fn typing_an_actions_keyword_finds_the_plain_row_with_that_action_on_enter() {
+    let (mut d, calculator) = selection("");
+    opened_on(&mut d, &calculator, "bonjour", vec![]);
+
+    let rows = d.typed("transl");
+
+    let row = plain_row(&rows).expect("the plain row offers Translate");
+    assert_eq!(
+        row.primary,
+        Some(ActionRef {
+            extension: "translate".into(),
+            id: "translate".into(),
+        })
+    );
+    let rows = d.typed("copy");
+    assert_eq!(plain_row(&rows).unwrap().primary, None);
+}
+
+#[test]
+fn a_reading_late_for_the_open_ranks_with_the_rest_at_first() {
+    let (mut d, calculator) = selection("");
+    let id = d.open_on("1", SECOND);
+    d.h.advance(BUDGET);
+    d.menu.drain();
+
+    d.readings(&calculator, id, vec![sum()]);
+
+    assert_eq!(row_titles(&d.rows())[..2], ["143,636", "1"]);
+}
+
+#[test]
+fn a_reading_late_once_the_rows_settled_goes_below_them() {
+    let (mut d, calculator) = selection("");
+    let id = d.open_on("1", SECOND);
+    d.h.advance(BUDGET);
+    d.menu_says(FromFrontEnd::Shown);
+    d.h.advance(SECOND);
+    let shown = row_titles(&d.rows()).into_iter().map(str::to_owned).collect::<Vec<_>>();
+
+    d.readings(&calculator, id, vec![sum()]);
+
+    let rows = d.rows();
+    assert_eq!(row_titles(&rows)[..shown.len()], shown);
+    assert_eq!(row_titles(&rows).last(), Some(&"143,636"));
 }
 
 // Invariants, over a desktop's worth of apps and a range of queries.
