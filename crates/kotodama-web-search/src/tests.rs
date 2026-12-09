@@ -195,6 +195,7 @@ const NOT_EMAILS: &[&str] = &[
     "me@example.c0m",
     ".me@example.com",
     "me.@example.com",
+    "a..b@x.com",
     "my name@example.com",
     "write to me@example.com",
 ];
@@ -320,6 +321,105 @@ fn a_path_that_is_missing_relative_or_from_no_home_is_read_as_none() {
     assert!(reading("~/here.txt", None).is_none());
     assert!(reading("here.txt", Some(home.path())).is_none());
     assert!(reading("~here.txt", Some(home.path())).is_none());
+}
+
+#[test]
+fn only_a_regular_file_or_a_folder_is_read_as_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("fifo");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(made.success());
+    let socket = dir.path().join("socket");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+    for path in [Path::new("/dev/null"), Path::new("/dev/zero"), &fifo, &socket] {
+        assert!(reading(path.to_str().unwrap(), None).is_none(), "{path:?}");
+    }
+}
+
+/// Opening a launcher or a program runs it: a desktop environment's opener runs a local
+/// `.desktop` file, and an executable may run in a terminal.
+#[test]
+fn a_desktop_file_or_an_executable_is_not_read_as_a_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, mode: u32| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        path
+    };
+    let plain = file("notes.txt", 0o644);
+    let launcher = file("x.desktop", 0o644);
+    let shouting = file("Y.DESKTOP", 0o600);
+    let program = file("run.sh", 0o755);
+    let group_runs = file("tool", 0o610);
+    let others_run = file("other", 0o601);
+    let to_launcher = dir.path().join("innocent.txt");
+    std::os::unix::fs::symlink(&launcher, &to_launcher).unwrap();
+    let to_program = dir.path().join("readme");
+    std::os::unix::fs::symlink(&program, &to_program).unwrap();
+
+    assert!(reading(plain.to_str().unwrap(), None).is_some());
+    for path in [
+        launcher,
+        shouting,
+        program,
+        group_runs,
+        others_run,
+        to_launcher,
+        to_program,
+    ] {
+        assert!(reading(path.to_str().unwrap(), None).is_none(), "{path:?}");
+    }
+}
+
+#[test]
+fn a_symlink_is_read_as_what_it_points_to_under_its_own_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("notes.md");
+    std::fs::write(&target, "").unwrap();
+    let to_file = dir.path().join("link");
+    std::os::unix::fs::symlink(&target, &to_file).unwrap();
+    let to_dir = dir.path().join("dir-link");
+    std::os::unix::fs::symlink(dir.path(), &to_dir).unwrap();
+    let broken = dir.path().join("broken");
+    std::os::unix::fs::symlink(dir.path().join("gone"), &broken).unwrap();
+
+    let file = reading(to_file.to_str().unwrap(), None).unwrap();
+    let folder = reading(to_dir.to_str().unwrap(), None).unwrap();
+
+    assert_eq!(file.item.kind, ItemKind::File { path: to_file.clone() });
+    assert_eq!(file.item.subtitle.as_deref(), to_file.to_str());
+    assert_eq!(folder.item.kind, ItemKind::Folder { path: to_dir });
+    assert!(reading(broken.to_str().unwrap(), None).is_none());
+}
+
+#[test]
+fn a_path_with_dot_dot_is_read_as_it_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("notes.md"), "").unwrap();
+    let given = dir.path().join("sub/../notes.md");
+    let text = given.to_str().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("a")).unwrap();
+    std::fs::write(home.path().join("plan.txt"), "").unwrap();
+
+    let read = reading(text, None).unwrap();
+    let from_home = reading("~/a/../plan.txt", Some(home.path())).unwrap();
+
+    assert_eq!(read.item.kind, ItemKind::File { path: given.clone() });
+    assert_eq!(read.item.title, format!("Open {text}"));
+    assert_eq!(read.item.subtitle.as_deref(), Some(text));
+    assert_eq!(
+        from_home.item.kind,
+        ItemKind::File {
+            path: home.path().join("a/../plan.txt")
+        }
+    );
+    assert!(reading(&format!("{}/missing/../notes.md", dir.path().display()), None).is_none());
 }
 
 #[test]
