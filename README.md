@@ -593,7 +593,7 @@ Each Item's id is its path. A project's Identity is `folder:` and its path (`fol
 | Highlighted | Row | Enter | Also |
 |---|---|---|---|
 | `owner/repo#123` | `owner/repo#123`, "Issue or pull request on GitHub" | opens `https://github.com/owner/repo/issues/123`, which GitHub sends on to a pull request of that number | Copy URL |
-| the address of an issue, a pull or merge request or a commit on GitHub, GitLab or Codeberg | `owner/repo#6`, `group/app!7` or `owner/repo@0053d5e`, with what it is | opens the address as it is | Copy URL |
+| the address of an issue, a pull or merge request or a commit on GitHub, GitLab or Codeberg | `owner/repo#6`, `group/app!7` or `owner/repo@0053d5e`, with what it is | opens that page: of what follows its number or SHA, a pull or merge request's tab (`/files`, `/commits`, `/checks`, or GitLab's `/diffs`, `/commits`, `/pipelines`) and a `#fragment` of letters, digits, `_` and `-` are kept, and the rest is left out | Copy URL |
 | `#123` | `#123`, "Issue or pull request in one of the projects" | lists the repositories of the projects that have a remote on one of those forges, the one worked in last first, and opens `#123` in the one picked | Open and Copy URL on each |
 | a commit's SHA: 7 to 40 lowercase hex digits with a letter and a digit | the SHA | searches GitHub for the commit | Copy URL |
 

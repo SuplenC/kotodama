@@ -32,7 +32,10 @@ patterns = [
         | [0-9a-f]{5,38}         (?:[0-9][a-f]|[a-f][0-9]) [0-9a-f]{0,33}
     ) \s*$''',
     # The address of an issue, a pull or merge request, or a commit on GitHub, GitLab or Codeberg.
-    '^\s*https?://(?:www\.)?github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pull/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
-    '^\s*https?://(?:www\.)?gitlab\.com/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+){1,20}/-/(?:issues/[1-9][0-9]{0,9}|merge_requests/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
-    '^\s*https?://(?:www\.)?codeberg\.org/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pulls/[1-9][0-9]{0,9}|commit/[0-9a-f]{7,40})(?:[/?#]\S*)?\s*$',
+    # After its number or SHA, a request's own tab, a `/`, a query and a plain `#fragment` at
+    # most: any other path could lead past the page the row names. A GitLab group or project
+    # starts with a letter, a digit or `_`, so its path never takes in the `-` or a `..`.
+    '^\s*https?://(?:www\.)?github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pull/[1-9][0-9]{0,9}(?:/(?:files|commits|checks))?|commit/[0-9a-f]{7,40})/?(?:\?[^\s#]*)?(?:#[A-Za-z0-9_-]+)?\s*$',
+    '^\s*https?://(?:www\.)?gitlab\.com/[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*){1,20}/-/(?:issues/[1-9][0-9]{0,9}|merge_requests/[1-9][0-9]{0,9}(?:/(?:diffs|commits|pipelines))?|commit/[0-9a-f]{7,40})/?(?:\?[^\s#]*)?(?:#[A-Za-z0-9_-]+)?\s*$',
+    '^\s*https?://(?:www\.)?codeberg\.org/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(?:issues/[1-9][0-9]{0,9}|pulls/[1-9][0-9]{0,9}(?:/(?:files|commits))?|commit/[0-9a-f]{7,40})/?(?:\?[^\s#]*)?(?:#[A-Za-z0-9_-]+)?\s*$',
 ]

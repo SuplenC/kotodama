@@ -31,7 +31,7 @@ const FULL_SHA: usize = 40;
 ///
 /// Its `Debug` prints nothing it was read from.
 pub enum Reference {
-    /// A page on a forge, opened as it is.
+    /// A page on a forge.
     Page(Page),
     /// `#123`: an issue or pull request in a repository the user picks.
     Number(u64),
@@ -57,6 +57,7 @@ pub struct Page {
     pub thing: Thing,
     /// The reference as the forge writes it, such as `owner/repo#123` or `group/app!7`.
     pub title: String,
+    /// The page's address, built from the forge, the repository and what the title names.
     pub url: String,
 }
 
@@ -164,47 +165,97 @@ fn in_repository<'a>(path: &str, digits: &str, known: impl IntoIterator<Item = &
 }
 
 /// The page a forge's address shows, if it is an issue's, a pull or merge request's or a
-/// commit's. Anything after its number or SHA, such as `/files` or `#issuecomment-1`, is kept
-/// in the address and left out of the title.
+/// commit's. Its address is built again from what was read, so it opens the page its title
+/// names: of what follows the number or SHA, only a request's own tab, such as `/files`, and a
+/// plain `#fragment`, such as `#issuecomment-1`, are kept.
 fn page(url: &str) -> Option<Page> {
     let (scheme, rest) = url.split_once("://")?;
     if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
         return None;
     }
-    let (host, path) = rest.split_once('/')?;
+    let (host, rest) = rest.split_once('/')?;
     let forge = Forge::from_host(host)?;
-    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let (rest, fragment) = rest
+        .split_once('#')
+        .map_or((rest, None), |(rest, fragment)| (rest, Some(fragment)));
+    let path = rest.split_once('?').map_or(rest, |(path, _)| path);
     let parts: Vec<&str> = path.split('/').collect();
     // GitLab puts `-` between a repository, which may be in subgroups, and its pages.
-    let (repository, kind, id) = match forge {
-        Forge::GitHub | Forge::Codeberg => (parts.get(..2)?, *parts.get(2)?, *parts.get(3)?),
+    let (repository, kind, id, after) = match forge {
+        Forge::GitHub | Forge::Codeberg => (parts.get(..2)?, *parts.get(2)?, *parts.get(3)?, parts.get(4..)),
         Forge::GitLab => {
             let dash = parts.iter().position(|part| *part == "-")?;
-            (&parts[..dash], *parts.get(dash + 1)?, *parts.get(dash + 2)?)
+            (
+                &parts[..dash],
+                *parts.get(dash + 1)?,
+                *parts.get(dash + 2)?,
+                parts.get(dash + 3..),
+            )
         }
     };
     let repository = Repository::new(forge, &repository.join("/"))?;
-    let thing = match (forge, kind) {
-        (_, "commit") => Thing::Commit,
-        (_, "issues") => Thing::Issue,
-        (Forge::GitHub, "pull") | (Forge::Codeberg, "pulls") => Thing::PullRequest,
-        (Forge::GitLab, "merge_requests") => Thing::MergeRequest,
+    let (thing, kind) = match (forge, kind) {
+        (_, "commit") => (Thing::Commit, "commit"),
+        (_, "issues") => (Thing::Issue, "issues"),
+        (Forge::GitHub, "pull") => (Thing::PullRequest, "pull"),
+        (Forge::Codeberg, "pulls") => (Thing::PullRequest, "pulls"),
+        (Forge::GitLab, "merge_requests") => (Thing::MergeRequest, "merge_requests"),
         _ => return None,
     };
-    let title = match thing {
-        Thing::Commit if is_sha(id) => format!("{}@{}", repository.path, &id[..SHORT_SHA]),
+    let (title, id) = match thing {
+        Thing::Commit if is_sha(id) => (format!("{}@{}", repository.path, &id[..SHORT_SHA]), id.to_owned()),
         Thing::Commit => return None,
-        Thing::MergeRequest => format!("{}!{}", repository.path, number(id)?),
+        Thing::MergeRequest => {
+            let number = number(id)?;
+            (format!("{}!{number}", repository.path), number.to_string())
+        }
         Thing::Issue | Thing::PullRequest | Thing::IssueOrPullRequest => {
-            format!("{}#{}", repository.path, number(id)?)
+            let number = number(id)?;
+            (format!("{}#{number}", repository.path), number.to_string())
         }
     };
+    let dash = if forge == Forge::GitLab { "/-" } else { "" };
+    let mut url = format!("{}{dash}/{kind}/{id}", repository.url());
+    if let Some(tab) = tab(forge, thing, after.unwrap_or_default()) {
+        url.push('/');
+        url.push_str(tab);
+    }
+    if let Some(fragment) = fragment.filter(|fragment| is_plain_fragment(fragment)) {
+        url.push('#');
+        url.push_str(fragment);
+    }
     Some(Page {
         forge,
         thing,
         title,
-        url: url.to_owned(),
+        url,
     })
+}
+
+/// The tab of a pull or merge request that `after`, the parts of an address's path after its
+/// number, names, with a `/` after it at most. Any other path is left out: it isn't the
+/// request, and a browser resolves a `..` in it to another repository's page or anywhere on
+/// the forge.
+fn tab(forge: Forge, thing: Thing, after: &[&str]) -> Option<&'static str> {
+    let tabs: &[&'static str] = match (forge, thing) {
+        (Forge::GitHub, Thing::PullRequest) => &["files", "commits", "checks"],
+        (Forge::Codeberg, Thing::PullRequest) => &["files", "commits"],
+        (Forge::GitLab, Thing::MergeRequest) => &["diffs", "commits", "pipelines"],
+        _ => return None,
+    };
+    let ([name] | [name, ""]) = after else {
+        return None;
+    };
+    tabs.iter().copied().find(|tab| *tab == *name)
+}
+
+/// Whether `fragment`, what follows an address's `#`, is a plain anchor on the page, such as
+/// `issuecomment-1` or `note_3`: letters, digits, `_` and `-`.
+fn is_plain_fragment(fragment: &str) -> bool {
+    !fragment.is_empty()
+        && fragment
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 #[cfg(test)]
