@@ -414,7 +414,11 @@ pub struct Action {
     #[serde(default)]
     pub confirm: bool,
     /// The verbs the Action is known by, such as `remove`, `uninstall` and
-    /// `delete`; never the words of its title.
+    /// `delete`; never the words of its title, which never choose it. The
+    /// exception is a Contributed action on the kind `text`: on the menu's
+    /// row for the Selected text, the search finds it by its keywords alone,
+    /// so they may repeat its title's words, as `translate` does for
+    /// "Translate".
     #[serde(default)]
     pub keywords: Vec<String>,
     /// What sort of Action it is, which the Front end may draw differently.
