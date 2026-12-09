@@ -326,6 +326,41 @@ mod primary_selection {
         compositor.wait_for_gone(1);
     }
 
+    /// How many threads of this process wait for the compositor.
+    fn waiting_threads() -> usize {
+        (std::fs::read_dir("/proc/self/task").unwrap().flatten())
+            .filter(|task| {
+                std::fs::read_to_string(task.path().join("comm")).is_ok_and(|comm| comm.trim() == "wayland-wait")
+            })
+            .count()
+    }
+
+    #[test]
+    fn dropping_the_desktop_ends_its_wait_for_a_compositor_that_never_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (events, answers) = mpsc::channel();
+        let mut wayland = Wayland::on(
+            Display::new(Some(dir.path().join("wayland-test").into_os_string()), None),
+            events,
+        );
+        wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
+        // The thread starts waiting on its next turn, which the second read
+        // is handled on.
+        for id in 1..=2 {
+            wayland.read_selection(id, Instant::now() + WAIT);
+            answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        }
+        assert_eq!(waiting_threads(), 1);
+
+        drop(wayland);
+
+        let until = Instant::now() + PATIENCE;
+        while waiting_threads() > 0 {
+            assert!(Instant::now() < until, "the wait for the compositor goes on");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[test]
     fn a_wait_for_the_compositor_given_up_never_connects() {
         let dir = tempfile::tempdir().unwrap();
