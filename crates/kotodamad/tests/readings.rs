@@ -416,6 +416,34 @@ fn copy_on_the_plain_row_copies_the_text_and_uses_it_up() {
 }
 
 #[test]
+fn front_ends_that_never_asked_for_the_menu_end_no_open_as_they_close_or_leave() {
+    let mut d = desk("");
+    d.show_and_hide();
+    let screen = d.h.front_end();
+    d.h.query(&screen, "");
+    d.open_on("bonjour", SECOND);
+    d.menu_says(FromFrontEnd::Shown);
+    // `kotodama check` reads the Status, answers a Close, and hangs up.
+    let (check, greeting) = d.h.greeted_front_end(64);
+    assert!(
+        greeting
+            .iter()
+            .any(|message| matches!(message, ToFrontEnd::Status { .. }))
+    );
+
+    d.h.front_end_sends(&check, FromFrontEnd::Closed);
+    d.h.event(Event::FrontEndDown { front_end: check.id });
+    d.h.front_end_sends(&screen, FromFrontEnd::Hidden);
+
+    assert!(plain_row(&d.typed("")).is_some());
+    d.run("kotodama", PLAIN_ROW, "kotodama", "copy");
+    assert_eq!(
+        d.h.outputs.0.borrow().last(),
+        Some(&Output::Copy(Clipboard::Text("bonjour".into())))
+    );
+}
+
+#[test]
 fn a_contributed_action_on_the_plain_row_gets_the_text_whole() {
     let (mut d, exts) = calculator_desk(
         vec![text_action("web-search", "search", "Search the web", &["search"])],
