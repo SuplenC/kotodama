@@ -102,3 +102,21 @@ fn past_what_its_fields_hold_the_rank_key_orders_as_the_values_it_holds() {
         assert_eq!(a.rank(&b), compared(&as_kept(&a), &as_kept(&b)), "{a:?}\n{b:?}");
     }
 }
+
+#[test]
+fn with_nothing_ahead_the_empty_query_is_the_ranked_list_as_it_is() {
+    let ranked = vec![Source::Own(0), Source::Own(1)];
+    let buffer = ranked.as_ptr();
+
+    let shown = empty::ahead_of(Vec::new(), ranked);
+
+    assert_eq!(shown.as_ptr(), buffer);
+    assert_eq!(shown, [Source::Own(0), Source::Own(1)]);
+}
+
+#[test]
+fn the_rows_ahead_go_before_the_ranked_list() {
+    let shown = empty::ahead_of(vec![Source::SelectedText], vec![Source::Own(0)]);
+
+    assert_eq!(shown, [Source::SelectedText, Source::Own(0)]);
+}

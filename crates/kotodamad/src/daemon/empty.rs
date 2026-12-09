@@ -40,8 +40,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// Results most used at this time of day, then the Fixed menu, or without
     /// one the apps' entry Items, each thing once.
     pub(super) fn empty_query(&mut self, session: &Session, when: When) -> Vec<Source> {
-        let mut shown = self.selected_text_first();
-        shown.extend(self.most_used(when));
+        let mut shown = ahead_of(self.selected_text_first(), self.most_used(when));
         shown.truncate(MAX_RESULTS);
         let identity = |source: Source| self.identity(session, source);
         let menu: Vec<Source> = match &self.empty_query.menu {
@@ -226,4 +225,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         });
         self.frecent_versions = Some(versions);
     }
+}
+
+/// `first`, then `ranked`.
+pub(super) fn ahead_of(first: Vec<Source>, ranked: Vec<Source>) -> Vec<Source> {
+    let mut shown = first;
+    shown.extend(ranked);
+    shown
 }

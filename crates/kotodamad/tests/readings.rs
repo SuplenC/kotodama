@@ -553,3 +553,332 @@ fn the_daemons_rows_for_the_selected_text_never_print_it() {
     let daemon = format!("{:?}", d.h.daemon);
     assert!(!daemon.contains("secret"), "{daemon}");
 }
+
+/// The Readings `titles`, each found by the keyword `sum`, in one batch,
+/// marked `done` or not.
+fn batch(id: u64, titles: impl IntoIterator<Item = String>, done: bool) -> FromExtension {
+    FromExtension::Readings {
+        selected_text: id,
+        readings: titles
+            .into_iter()
+            .map(|title| reading("calculator", &title, &title, "maths", &["sum"]))
+            .collect(),
+        done,
+    }
+}
+
+#[test]
+fn an_extension_gives_one_open_sixteen_readings_at_most_across_its_batches() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on(SUM, SECOND);
+
+    d.h.send(&exts[0], batch(id, (0..10).map(|n| format!("r{n}")), false));
+    d.h.send(&exts[0], batch(id, (10..20).map(|n| format!("r{n}")), true));
+
+    let rows = d.typed("sum");
+    let mut kept: Vec<&str> = (rows.iter())
+        .filter(|row| row.extension == "calculator")
+        .map(|row| row.item.title.as_str())
+        .collect();
+    kept.sort_by_key(|title| title[1..].parse::<u32>().unwrap());
+    let first: Vec<String> = (0..16).map(|n| format!("r{n}")).collect();
+    assert_eq!(kept, first);
+}
+
+#[test]
+fn readings_sent_after_done_are_dropped() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on(SUM, SECOND);
+    d.h.send(&exts[0], batch(id, ["first".to_owned()], true));
+
+    d.h.send(&exts[0], batch(id, ["after".to_owned()], true));
+
+    let rows = d.typed("sum");
+    assert!(row_titles(&rows).contains(&"first"), "{:?}", row_titles(&rows));
+    assert!(!row_titles(&rows).contains(&"after"), "{:?}", row_titles(&rows));
+}
+
+#[test]
+fn a_contributed_action_on_the_plain_row_uses_the_text_up() {
+    let (mut d, _exts) = calculator_desk(
+        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        "",
+    );
+    d.open_on("bonjour", SECOND);
+
+    d.run("kotodama", PLAIN_ROW, "web-search", "search");
+
+    d.show_and_hide();
+    d.toggle();
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn a_reading_is_found_by_its_title_and_keywords_and_the_plain_row_by_its_actions_never_by_the_text() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on("12 + 30 zebra", SECOND);
+    let mut read = reading("calculator", "sum", "42", "maths", &["sum"]);
+    read.item.subtitle = Some("quokka".into());
+    d.readings(&exts[0], id, vec![read]);
+
+    let by_keyword = d.typed("sum");
+    let by_title = d.typed("42");
+    let by_action = d.typed("copy");
+    let by_subtitle = d.typed("quokka");
+    let by_text = d.typed("zebra");
+
+    assert!(row_titles(&by_keyword).contains(&"42"), "{:?}", row_titles(&by_keyword));
+    assert!(row_titles(&by_title).contains(&"42"), "{:?}", row_titles(&by_title));
+    assert!(plain_row(&by_action).is_some());
+    assert_eq!(row_titles(&by_subtitle), Vec::<&str>::new());
+    assert_eq!(row_titles(&by_text), Vec::<&str>::new());
+}
+
+#[test]
+fn a_reading_with_the_id_of_one_of_its_extensions_items_is_rejected() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let kind = ItemKind::Namespaced(NamespacedKind::new("calculator.tool").unwrap());
+    d.h.add(&exts[0], vec![item("sum", "Sum tool", kind)]);
+    let id = d.open_on(SUM, SECOND);
+    exts[0].drain();
+
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+
+    assert_eq!(rejected(&exts[0]).len(), 1);
+    assert!(!row_titles(&d.typed("sum")).contains(&"143,636"));
+}
+
+#[test]
+fn a_reading_with_the_id_of_one_of_its_extensions_view_items_is_rejected() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let kind = ItemKind::Namespaced(NamespacedKind::new("calculator.tool").unwrap());
+    d.h.send(
+        &exts[0],
+        FromExtension::PushView(View {
+            id: "tools".into(),
+            title: "Tools".into(),
+            content: ViewContent::List {
+                items: vec![item("sum", "Sum tool", kind)],
+                filters_itself: false,
+            },
+        }),
+    );
+    let id = d.open_on(SUM, SECOND);
+    exts[0].drain();
+
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+
+    assert_eq!(rejected(&exts[0]).len(), 1);
+}
+
+#[test]
+fn a_reading_with_the_id_of_one_of_its_extensions_live_results_is_rejected() {
+    let calculator = manifest(
+        "name = \"calculator\"\ncommand = [\"x\"]\n[live_query]\ntriggers = ['^[0-9]']\ndebounce_ms = 0\n\
+         [selected_text]\npatterns = ['\\d']",
+    );
+    let mut d = desk_with(vec![calculator], "");
+    let calculator = d.h.up(0);
+    d.typed("12");
+    let live_query = calculator
+        .drain()
+        .into_iter()
+        .find_map(|message| match message {
+            ToExtension::LiveQuery { id, .. } => Some(id),
+            _ => None,
+        })
+        .expect("the calculator is asked the query");
+    let mut live = reading("calculator", "sum", "12", "maths", &[]).item;
+    live.subtitle = None;
+    d.h.send(
+        &calculator,
+        FromExtension::LiveResults {
+            live_query,
+            results: vec![LiveResult {
+                item: live,
+                score: Fraction::new(1.0).unwrap(),
+                answer: false,
+            }],
+            done: true,
+        },
+    );
+    let id = d.open_on(SUM, SECOND);
+    calculator.drain();
+
+    d.readings(
+        &calculator,
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+
+    assert_eq!(rejected(&calculator).len(), 1);
+}
+
+#[test]
+fn a_reading_with_the_id_of_another_reading_of_the_open_is_rejected() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let id = d.open_on(SUM, SECOND);
+    exts[0].drain();
+
+    d.h.send(
+        &exts[0],
+        FromExtension::Readings {
+            selected_text: id,
+            readings: vec![
+                reading("calculator", "sum", "143,636", "maths", &["sum"]),
+                reading("calculator", "sum", "Twice", "maths", &["sum"]),
+            ],
+            done: false,
+        },
+    );
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "Thrice", "maths", &["sum"])],
+    );
+
+    assert_eq!(rejected(&exts[0]).len(), 2);
+    let rows = d.typed("sum");
+    assert!(row_titles(&rows).contains(&"143,636"));
+    assert!(!row_titles(&rows).contains(&"Twice"));
+    assert!(!row_titles(&rows).contains(&"Thrice"));
+}
+
+#[test]
+fn a_hidden_from_the_showing_before_ends_no_open_still_waiting_for_its_readings() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    let first = d.open_on(SUM, SECOND);
+    d.readings(&exts[0], first, vec![]);
+    d.menu_says(FromFrontEnd::Shown);
+    d.h.advance(SECOND);
+    // The user hides the menu and opens it again before its Hidden arrives.
+    d.open("", None);
+    let (second, _) = *d.reads().last().unwrap();
+    d.answer(second, Some(SUM));
+    d.menu.drain();
+
+    d.menu_says(FromFrontEnd::Hidden);
+    d.readings(
+        &exts[0],
+        second,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+
+    let got = d.got();
+    assert_eq!(got.last().map(String::as_str), Some("Open"), "{got:?}");
+    assert!(got[got.len() - 2].contains("143,636"), "{got:?}");
+}
+
+#[test]
+fn the_fixed_menu_never_names_a_reading() {
+    let (mut d, exts) = calculator_desk(
+        vec![],
+        "[empty_query]\nmenu = [{ extension = \"calculator\", item = \"sum\" }]",
+    );
+    let id = d.open_on(SUM, SECOND);
+
+    d.readings(
+        &exts[0],
+        id,
+        vec![
+            reading("calculator", "link", "Open link", "link", &[]),
+            reading("calculator", "mail", "Write", "email", &[]),
+            reading("calculator", "sum", "143,636", "maths", &[]),
+        ],
+    );
+
+    let rows = d.rows();
+    assert!(row_titles(&rows).contains(&"Open link"), "{:?}", row_titles(&rows));
+    assert!(!row_titles(&rows).contains(&"143,636"), "{:?}", row_titles(&rows));
+}
+
+#[test]
+fn an_alias_never_names_a_reading() {
+    let (mut d, exts) = calculator_desk(
+        vec![],
+        "[aliases]\ntot = { extension = \"calculator\", item = \"sum\" }",
+    );
+    let id = d.open_on(SUM, SECOND);
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &[])],
+    );
+
+    let rows = d.typed("tot");
+
+    assert!(
+        !rows.iter().any(|row| row.item.title == "143,636"),
+        "{:?}",
+        row_titles(&rows)
+    );
+}
+
+#[test]
+fn a_plain_open_leaves_another_menus_moved_selection_alone() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    d.show_and_hide();
+    let other = d.h.front_end();
+    d.h.query(&other, "");
+    d.h.front_end_sends(&other, FromFrontEnd::SelectionMoved);
+    let id = d.open_on(SUM, SECOND);
+    d.h.advance(BUDGET);
+    other.drain();
+
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+
+    let rows = other.results().expect("the other menu gets the late Reading");
+    let at = |title: &str| rows.iter().position(|row| row.item.title == title);
+    let plain = rows.iter().position(|row| row.item.id == PLAIN_ROW);
+    assert!(plain.is_some() && at("143,636") > plain, "{:?}", row_titles(&rows));
+}
+
+#[test]
+fn readings_an_open_no_longer_waits_for_are_dropped_without_a_word() {
+    let (mut d, exts) = calculator_desk(vec![reader("colours", &["^#[0-9a-f]{6}$"])], "");
+    let id = d.open_on(SUM, SECOND);
+    d.readings(&exts[0], id, vec![]);
+    exts[0].drain();
+    exts[1].drain();
+    let mut bound = reading("calculator", "sum", "143,636", "maths", &[]);
+    bound.item.actions[0].shortcut = Some("ctrl+k".into());
+
+    d.readings(&exts[0], id, vec![bound.clone()]);
+    d.readings(&exts[1], id, vec![bound]);
+
+    assert_eq!(rejected(&exts[0]), Vec::<String>::new());
+    assert_eq!(rejected(&exts[1]), Vec::<String>::new());
+}
+
+#[test]
+fn a_failure_on_a_reading_or_the_plain_row_never_carries_its_title() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    open_on_sum(&mut d, &exts[0]);
+    d.menu.drain();
+
+    d.run("calculator", "sum", "calculator", "nope");
+    d.run("kotodama", PLAIN_ROW, "kotodama", "nope");
+
+    let failures: Vec<String> = (d.menu.drain().into_iter())
+        .filter_map(|message| match message {
+            ToFrontEnd::ActionFailed { message } => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(failures.len(), 2, "{failures:?}");
+    for failure in failures {
+        assert!(!failure.contains("143,636") && !failure.contains("475"), "{failure}");
+    }
+}

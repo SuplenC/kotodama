@@ -421,3 +421,18 @@ fn status_follows_the_config() {
         }))
     );
 }
+
+#[test]
+fn only_the_menu_the_text_was_read_for_ends_its_open() {
+    let mut d = desk("");
+    d.show_and_hide();
+    let other = d.h.front_end();
+    d.h.query(&other, "");
+    d.open_on("hello", SECOND);
+    d.menu_says(FromFrontEnd::Shown);
+
+    d.h.front_end_sends(&other, FromFrontEnd::Hidden);
+    d.h.front_end_sends(&other, FromFrontEnd::Closed);
+
+    assert_eq!(d.h.daemon.selected_text(), Some("hello"));
+}
