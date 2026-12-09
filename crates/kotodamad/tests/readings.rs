@@ -901,14 +901,26 @@ fn an_alias_never_names_a_reading() {
 
 #[test]
 fn another_menu_never_gets_the_rows_of_an_open_nor_its_late_readings() {
-    let (mut d, exts) = calculator_desk(vec![], "");
+    let (mut d, exts) = calculator_desk(
+        vec![],
+        "[empty_query]\nmenu = [\n\
+         { extension = \"calculator\", item = \"first\" },\n\
+         { extension = \"calculator\", item = \"second\" },\n]",
+    );
+    d.h.add(&exts[0], vec![project("second")]);
     d.show_and_hide();
     let other = d.h.front_end();
-    d.h.query(&other, "");
+    assert_eq!(titles(&d.h.query(&other, "")), ["second"]);
     d.h.front_end_sends(&other, FromFrontEnd::SelectionMoved);
     let id = d.open_on(SUM, SECOND);
-    d.h.advance(BUDGET);
     other.drain();
+
+    d.h.advance(BUDGET);
+
+    assert_eq!(other.results(), None, "the open settles for its own menu alone");
+    d.h.add(&exts[0], vec![project("first")]);
+    let rows = other.results().expect("a new Item reaches the other menu");
+    assert_eq!(titles(&rows), ["second", "first"], "its moved selection stands");
 
     d.readings(
         &exts[0],
