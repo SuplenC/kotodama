@@ -1605,7 +1605,7 @@ Undoes the change `offer_undo` offered.
 
 ### `shown`
 
-The menu became visible.
+The menu became visible. A Front end that sends it must send `hidden` too.
 
 ```json
 "shown"
@@ -1628,7 +1628,7 @@ Asks for the paths that complete what is typed into a form's file field.
 
 ### `hidden`
 
-The menu stopped being visible, however it closed. With `shown`, it tells the Daemon whether `toggle` opens the menu, and that text highlighted meanwhile was highlighted in the menu.
+The menu stopped being visible, however it closed: Esc, a run, `toggle`, `close`, or the window going away. A Front end that sends `shown` must send this every time its menu hides. With `shown`, it tells the Daemon whether `toggle` opens the menu, and that text highlighted meanwhile was highlighted in the menu; until it comes, the Daemon takes the menu for visible, so no `toggle` opens it plainly, and no open reads text highlighted since it showed.
 
 ```json
 "hidden"

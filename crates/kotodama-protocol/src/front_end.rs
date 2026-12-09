@@ -117,10 +117,11 @@ pub enum FromFrontEnd {
     },
     /// The menu stopped being visible, however it closed: Esc,
     /// [`ToFrontEnd::Toggle`] or [`ToFrontEnd::Close`] among the ways. A
-    /// Front end should send it every time, as it sends
-    /// [`FromFrontEnd::Shown`]: from the two the Daemon knows whether a
-    /// `toggle` opens the menu, and that text highlighted while it showed was
-    /// highlighted in the menu.
+    /// Front end that sends [`FromFrontEnd::Shown`] must send it every time:
+    /// from the two the Daemon knows whether a `toggle` opens the menu, and
+    /// that text highlighted while it showed was highlighted in the menu.
+    /// Until it comes, the Daemon takes the menu for visible, so no `toggle`
+    /// opens it plainly, and no open reads text highlighted since it showed.
     Hidden,
 }
 

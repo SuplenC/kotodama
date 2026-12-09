@@ -70,6 +70,7 @@ Every config table below also has typed options, so a typo or a value of the wro
 | `log.level` | `[log]` |
 | `emptyQuery.{mostUsed, menu}` | `[empty_query]` |
 | `ranking.kinds` | `[ranking]` |
+| `selectedText.{enabled, freshSeconds, refused, primaryAction}` | `[selected_text]` |
 | `quicklinkDefaults.opener` | `[quicklink_defaults]` |
 | `extensions.<name>.{word, inSearch, boost}`, for every Extension above and below, and `system` and `hyprland` (`prefix` is the old name of `word`, still read) | `word`, `in_search` and `boost` in `[extensions.<name>]` (see [Apps](#apps) and [Ranking that learns](#ranking-that-learns)) |
 | `extensions.apps.{terminal, hidden, names, withdrawWithin}` | `[extensions.apps]` |
