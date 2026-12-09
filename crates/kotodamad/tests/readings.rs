@@ -7,7 +7,6 @@
 #[expect(dead_code, reason = "each test uses part of the harness")]
 mod harness;
 #[path = "support/selected.rs"]
-#[expect(dead_code, reason = "each test uses part of the desk")]
 mod selected;
 
 use std::path::PathBuf;
