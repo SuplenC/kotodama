@@ -84,13 +84,13 @@ fn an_outcome_is_held_for_ten_minutes_after_the_answer_and_no_longer() {
     let clock = Clock::new();
     let mut kept = clock.kept();
     kept.result("maths-6", "87");
-    clock.advance(HOLD - Duration::from_millis(1));
+    clock.advance(HOLD.saturating_sub(Duration::from_millis(1)));
     assert_eq!(kept.take("maths-6", COPY), Some(Outcome::Copy(text("87"))));
 
     kept.result("maths-7", "87");
     clock.advance(Duration::from_secs(60));
     kept.keep("maths-7", "copy-count", Outcome::Copy(text("3")));
-    clock.advance(HOLD - Duration::from_secs(60));
+    clock.advance(HOLD.saturating_sub(Duration::from_secs(60)));
 
     assert_eq!(kept.take("maths-7", "copy-count"), None);
 }
@@ -102,6 +102,7 @@ fn outcomes_held_ten_minutes_with_no_action_are_gone_from_memory() {
     kept.result("maths-6", "87");
 
     clock.advance(HOLD);
+    drop(kept.shared.lock());
     kept.shared.changed.notify_all();
 
     let waited = Instant::now();

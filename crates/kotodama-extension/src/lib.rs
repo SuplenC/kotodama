@@ -16,7 +16,7 @@
 //!   shape.
 //! - [`dirs`] finds where the Extension keeps its state and cache.
 //! - [`readings`] gives a Reading of the Selected text the Actions that copy and paste its result,
-//!   and keeps what they do, without the text, until one runs.
+//!   and keeps what they do, without the text, until one runs or for ten minutes at most.
 //! - [`launch`] starts the programs Actions run, each as a service the systemd user manager starts
 //!   ([`service`], over [`dbus`]), so it inherits nothing of the Extension's; without a user
 //!   manager, as a detached child.
