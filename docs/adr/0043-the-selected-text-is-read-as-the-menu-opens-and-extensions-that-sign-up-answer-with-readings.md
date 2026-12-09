@@ -99,7 +99,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 
 - **Once an Action runs on a Reading or the plain row**, that change of the primary selection is used: the Daemon notes its time, and offers nothing until the next change.
 - **Esc, or closing without running anything**, leaves it on offer until `fresh_seconds` have passed since the change.
-- **The text and the Readings are dropped when the menu they were read for hides** (`Hidden`, `Closed`) or goes away, or when the menu is asked to open or close again. Another menu hiding ends nothing, nor does a `Hidden` or `Closed` that comes while the open still waits for the text or its Readings: the menu hasn't been asked to open yet, so it is of the showing before. Nothing keeps them between opens: a later open within the time reads the offer again.
+- **The text and the Readings are dropped when the menu they were read for hides** (`Hidden`, `Closed`) or goes away, or when the menu is asked to open or close again, and a read still under way goes with them: its answer is for no open. Another menu hiding ends nothing, nor does a `Hidden` or `Closed` that comes while the open still waits for the text or its Readings: the menu hasn't been asked to open yet, so it is of the showing before. Nothing keeps them between opens: a later open within the time reads the offer again.
 
 ## Config and `kotodama check`
 
