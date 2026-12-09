@@ -4,8 +4,8 @@ A Bundled extension. Maintained by hand: fix stale lines when you find them, and
 
 - `lib.rs` (`Calculator::evaluate`, `Calculator::read`, `Answer::live_result`)
 - `math.rs` (fend; thousands separators checked before it, `round` trims approximate numbers after it; `evaluate_within` a shorter budget), tests in `math/tests.rs`
-- `reading.rs` (the Selected text as one `Reading`: a timestamp, a list or an expression, in that order; `Recognised`, `READING_KIND`, the Reading's id and protocol form)
-- `reading/numbers.rs` (a list of numbers: `List`, added exactly as `Decimal`s, its average rounded as answers are, written grouped or not)
+- `reading.rs` (the Selected text as one `Reading`: a timestamp, a list or an expression, in that order; `Recognised`, `READING_KIND`, the Reading's id and protocol form; a minus shown as `−`)
+- `reading/numbers.rs` (a list of numbers: `List`, added exactly as `Decimal`s, its average rounded as answers are, written grouped or not; grouping spaces; the numbers that identify something and are no list), tests in `reading/numbers/tests.rs`
 - `locale.rs` (`DecimalSeparator`, from the locale or the `decimal_separator` setting), tests in `locale/tests.rs`
 - `dates.rs` (the date and time forms: counting days, arithmetic, relative dates, time zones)
 - `dates/words.rs` (cleaning a query, filler words, synonyms, one typo in a keyword), tests in `dates/words/tests.rs`

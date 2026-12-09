@@ -177,22 +177,22 @@ pub fn read(text: &str, now: &Zoned, math: &mut Math, named: &[NamedDate]) -> Re
 /// or the sum written out when the list is one.
 fn list_reading(text: &str, list: &numbers::List, separator: DecimalSeparator) -> Reading {
     let average = list.average(separator);
-    let shown_average = group(&average, separator, list.grouped);
+    let shown_average = group(&average, separator, list.thousands);
     let subtitle = if list.written_as_sum {
         numbers::written_as_sum(text, separator)
     } else {
         format!(
             "{} numbers · average {shown_average} · min {} · max {}",
             list.count,
-            list.min.write(separator, list.grouped),
-            list.max.write(separator, list.grouped),
+            list.min.write(separator, list.thousands),
+            list.max.write(separator, list.thousands),
         )
     };
     Reading {
         sort: MATHS,
-        title: list.sum.write(separator, list.grouped),
+        title: list.sum.write(separator, list.thousands),
         subtitle,
-        result: list.sum.write(separator, false),
+        result: list.sum.write(separator, None),
         more: vec![
             More {
                 action: "copy-count",
@@ -207,12 +207,12 @@ fn list_reading(text: &str, list: &numbers::List, separator: DecimalSeparator) -
             More {
                 action: "copy-min",
                 title: "Copy Minimum",
-                value: list.min.write(separator, false),
+                value: list.min.write(separator, None),
             },
             More {
                 action: "copy-max",
                 title: "Copy Maximum",
-                value: list.max.write(separator, false),
+                value: list.max.write(separator, None),
             },
         ],
     }
@@ -225,7 +225,7 @@ fn expression(text: &str, now: &Zoned, math: &mut Math, named: &[NamedDate]) -> 
     if trimmed.len() > MAX_EXPRESSION || joined_numbers(trimmed) {
         return Recognised::Nothing;
     }
-    let collapsed = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = collapse(trimmed);
     let (sort, value) = if let Some(value) = dates::evaluate(&collapsed, now, named) {
         (DATE, value)
     } else {
@@ -236,26 +236,31 @@ fn expression(text: &str, now: &Zoned, math: &mut Math, named: &[NamedDate]) -> 
         }
     };
     let separator = math.separator();
-    let grouped = sort == MATHS && has_thousands(&collapsed, separator);
+    let thousands = (sort == MATHS && has_thousands(&collapsed, separator)).then(|| char::from(separator.thousands()));
     Recognised::Reading(Reading {
         sort,
-        title: group(&value, separator, grouped),
-        subtitle: collapsed,
+        title: group(&value, separator, thousands),
+        subtitle: minus_signs(&collapsed),
         result: value,
         more: Vec::new(),
     })
 }
 
-/// Whether `text` is numbers joined by the same `-`, `/` or `.` twice or
-/// more, with nothing else: a date (`2026-12-09`, `12/09/2026`), a phone
-/// number, a version or an address, which fend would read as arithmetic.
+/// Whether `text` is numbers joined by `-`, or by the same `/` or `.` twice
+/// or more, with nothing else: a date (`2026-12-09`, `12/09/2026`), a postal
+/// code (`00-950`), a phone number, a version or an address, which fend
+/// would read as arithmetic. One `/` or `.` is a division or a decimal.
 fn joined_numbers(text: &str) -> bool {
     let Some(joint) = text.chars().find(|c| !c.is_ascii_digit()) else {
         return false;
     };
     let parts = text.split(joint);
-    matches!(joint, '-' | '/' | '.')
-        && text.matches(joint).count() >= 2
+    let joins = match joint {
+        '-' | '−' => 1,
+        '/' | '.' => 2,
+        _ => return false,
+    };
+    text.matches(joint).count() >= joins
         && parts
             .into_iter()
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
@@ -269,26 +274,62 @@ fn has_thousands(text: &str, separator: DecimalSeparator) -> bool {
         .any(|w| w[1] == separator.thousands() && w[0].is_ascii_digit() && w[2].is_ascii_digit())
 }
 
-/// `value` with its whole part grouped in thousands, if `grouped` and it is
-/// a plain number; anything else, such as `3.1 mi`, as it is.
-fn group(value: &str, separator: DecimalSeparator, grouped: bool) -> String {
+/// `value` with its whole part grouped in thousands with `thousands`, if
+/// there is one and it is a plain number; anything else, such as `3.1 mi`,
+/// as it is.
+fn group(value: &str, separator: DecimalSeparator, thousands: Option<char>) -> String {
     let unsigned = value.strip_prefix('-').unwrap_or(value);
     let (whole, decimals) = match unsigned.split_once(char::from(separator.decimal())) {
         Some((whole, decimals)) => (whole, Some(decimals)),
         None => (unsigned, None),
     };
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    if !grouped || !digits(whole) || !decimals.is_none_or(digits) {
+    let Some(thousands) = thousands else {
+        return value.to_owned();
+    };
+    if !digits(whole) || !decimals.is_none_or(digits) {
         return value.to_owned();
     }
-    let mut written = String::with_capacity(value.len() + whole.len() / 3);
+    let mut written = String::with_capacity(value.len() + whole.len());
     if unsigned.len() < value.len() {
         written.push('-');
     }
-    numbers::push_grouped(&mut written, whole, separator);
+    numbers::push_grouped(&mut written, whole, thousands);
     if let Some(decimals) = decimals {
         written.push(char::from(separator.decimal()));
         written.push_str(decimals);
+    }
+    written
+}
+
+/// `text` with each run of whitespace one space, and each minus sign, `−`,
+/// which fend does not read, a `-`.
+fn collapse(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        collapsed.extend(word.chars().map(|c| if c == '−' { '-' } else { c }));
+    }
+    collapsed
+}
+
+/// `text` with each `-` that is a minus written as the minus sign, `−`, as a
+/// list written out as a sum is: every one but those joining two letters or
+/// digits, as in `2026-12-25` or `1e-3`.
+fn minus_signs(text: &str) -> String {
+    let mut written = String::with_capacity(text.len() + 8);
+    let mut before = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let joins = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        if c == '-' && !(joins(before) && joins(chars.peek().copied())) {
+            written.push('−');
+        } else {
+            written.push(c);
+        }
+        before = Some(c);
     }
     written
 }

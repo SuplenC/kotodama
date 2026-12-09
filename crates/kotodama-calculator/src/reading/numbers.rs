@@ -4,13 +4,23 @@
 //! # Owns
 //!
 //! - What a list is: at least two numbers, separated by whitespace or by a comma and whitespace,
-//!   each perhaps signed and grouped in thousands.
+//!   perhaps with a comma after the last, each perhaps signed and grouped in thousands. A no-break,
+//!   narrow no-break or thin space between digits groups a number's thousands, as spreadsheets and
+//!   web pages write them in Polish or French, and never separates two numbers.
+//! - What is not a list though it is numbers alone, as it identifies something rather than adds up:
+//!   - a phone number, whose first number carries a `+` and the others no sign: `+48 123 456 789`;
+//!   - a number written with a leading zero, a code and not an amount: `022 123 45 67`;
+//!   - on one line, unsigned whole numbers laid out as a card or account number is: at least four
+//!     of four digits with only the first and the last perhaps shorter, as `4111 1111 1111 1111`;
+//!     or four, six and five or four, as `3782 822463 10005`.
 //! - Adding them in decimal, so `0.1 0.2` is `0.3`, and writing the results.
 //!
 //! # Not here
 //!
 //! - The Reading the list gives: `reading.rs`.
 //! - Rounding the average as answers are rounded: `math.rs`.
+
+use std::fmt;
 
 use crate::locale::DecimalSeparator;
 use crate::math;
@@ -23,15 +33,26 @@ const MAX_DECIMALS: u32 = 18;
 /// writes an approximate number with 10.
 const AVERAGE_DECIMALS: u32 = 10;
 
+/// The spaces that group a number's thousands where they stand between its
+/// digits: no-break, narrow no-break and thin.
+const GROUPING_SPACES: [char; 3] = ['\u{a0}', '\u{202f}', '\u{2009}'];
+
+/// The card and account layouts of four digits, as `4111 1111 1111 1111`:
+/// at least this many numbers of four digits.
+const CARD_GROUPS: usize = 4;
+
 /// A list of numbers and what they come to.
-#[derive(Debug)]
+///
+/// Its `Debug` prints `<redacted>`: everything in it is worked out from the
+/// Selected text.
 pub struct List {
     pub count: usize,
     pub sum: Decimal,
     pub min: Decimal,
     pub max: Decimal,
-    /// Whether any number was written grouped in thousands, as `1,234`.
-    pub grouped: bool,
+    /// What the text grouped thousands with, as in `1,234`, if it grouped
+    /// any: the decimal separator's other, or a grouping space.
+    pub thousands: Option<char>,
     /// Whether the list reads as a sum written out, as `+475,237 -331,601`:
     /// on one line, without commas between the numbers, each number after
     /// the first signed.
@@ -39,7 +60,9 @@ pub struct List {
 }
 
 /// A number with `scale` decimals: `mantissa` / 10^`scale`.
-#[derive(Clone, Copy, Debug)]
+///
+/// Its `Debug` prints `<redacted>`, as a list's does.
+#[derive(Clone, Copy)]
 pub struct Decimal {
     mantissa: i128,
     scale: u32,
@@ -52,43 +75,97 @@ struct Number<'a> {
     signed: bool,
     whole: &'a str,
     decimals: &'a str,
-    grouped: bool,
+    /// What its thousands are grouped with, if they are.
+    thousands: Option<char>,
+}
+
+impl fmt::Debug for List {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("List(<redacted>)")
+    }
+}
+
+impl fmt::Debug for Decimal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Decimal(<redacted>)")
+    }
 }
 
 /// The list `text` is, if it is one: two numbers or more, and nothing else.
-/// A list too large to add exactly is none.
+/// A list too large to add exactly is none, and so are numbers that identify
+/// something rather than add up (see the module's docs).
 pub fn read(text: &str, separator: DecimalSeparator) -> Option<List> {
     let mut list: Option<List> = None;
     let mut commas = false;
-    let mut words = text.split_whitespace().peekable();
-    while let Some(word) = words.next() {
+    let mut first_plus = false;
+    let mut others_signed = false;
+    for word in words(text) {
         let word = match word.strip_suffix(',') {
-            Some(word) if words.peek().is_some() => {
+            Some(word) => {
                 commas = true;
                 word
             }
-            _ => word,
+            None => word,
         };
         let number = number(word, separator)?;
+        if number.leading_zero() {
+            return None;
+        }
         let value = number.value()?;
         let Some(list) = &mut list else {
+            first_plus = number.signed && !number.negative;
             list = Some(List {
                 count: 1,
                 sum: value,
                 min: value,
                 max: value,
-                grouped: number.grouped,
+                thousands: number.thousands,
                 written_as_sum: true,
             });
             continue;
         };
         list.add(value)?;
-        list.grouped |= number.grouped;
+        list.thousands = list.thousands.or(number.thousands);
         list.written_as_sum &= number.signed;
+        others_signed |= number.signed;
     }
     let mut list = list.filter(|list| list.count >= 2)?;
-    list.written_as_sum &= !commas && !text.trim().contains(['\n', '\r']);
+    let one_line = !text.trim().contains(['\n', '\r']);
+    if (first_plus && !others_signed) || (one_line && card_like(text)) {
+        return None;
+    }
+    list.written_as_sum &= !commas && one_line;
     Some(list)
+}
+
+/// The words of `text`: what whitespace other than a grouping space
+/// separates, with grouping spaces trimmed from their ends.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_whitespace() && !GROUPING_SPACES.contains(&c))
+        .map(|word| word.trim_matches(GROUPING_SPACES))
+        .filter(|word| !word.is_empty())
+}
+
+/// Whether the words of `text` are unsigned whole numbers laid out as a card
+/// or account number is: at least [`CARD_GROUPS`] of four digits, with only
+/// the first and the last perhaps shorter; or four, six and five or four.
+fn card_like(text: &str) -> bool {
+    let mut lengths = Vec::new();
+    for word in words(text) {
+        if !word.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        lengths.push(word.len());
+    }
+    let Some((&first, rest)) = lengths.split_first() else {
+        return false;
+    };
+    let Some((&last, inner)) = rest.split_last() else {
+        return false;
+    };
+    let fours = lengths.iter().filter(|&&length| length == 4).count();
+    let grouped = fours >= CARD_GROUPS && first <= 4 && last <= 4 && inner.iter().all(|&length| length == 4);
+    grouped || matches!(lengths.as_slice(), [4, 6, 4 | 5])
 }
 
 impl List {
@@ -127,7 +204,7 @@ impl List {
                 mantissa: divide_rounded(self.sum.mantissa, count),
                 scale: self.sum.scale,
             });
-        math::round(&quotient.write(separator, false), separator.decimal())
+        math::round(&quotient.write(separator, None), separator.decimal())
     }
 }
 
@@ -153,23 +230,22 @@ impl Decimal {
         })
     }
 
-    /// The number as it is shown, with `separator`'s decimal and, if
-    /// `grouped`, its thousands between groups of three, without trailing
-    /// zeros: `-1,234.5`.
-    pub fn write(self, separator: DecimalSeparator, grouped: bool) -> String {
+    /// The number as it is shown, with `separator`'s decimal and, if there
+    /// is one, `thousands` between groups of three, without trailing zeros:
+    /// `-1,234.5`.
+    pub fn write(self, separator: DecimalSeparator, thousands: Option<char>) -> String {
         let digits = self.mantissa.unsigned_abs().to_string();
         let scale = self.scale as usize;
         let padded = format!("{digits:0>width$}", width = scale + 1);
         let (whole, decimals) = padded.split_at(padded.len() - scale);
         let decimals = decimals.trim_end_matches('0');
-        let mut written = String::with_capacity(padded.len() * 4 / 3 + 2);
+        let mut written = String::with_capacity(padded.len() * 2 + 2);
         if self.mantissa < 0 {
             written.push('-');
         }
-        if grouped {
-            push_grouped(&mut written, whole, separator);
-        } else {
-            written.push_str(whole);
+        match thousands {
+            Some(thousands) => push_grouped(&mut written, whole, thousands),
+            None => written.push_str(whole),
         }
         if !decimals.is_empty() {
             written.push(char::from(separator.decimal()));
@@ -179,18 +255,24 @@ impl Decimal {
     }
 }
 
-/// Writes the digits `whole` to `out` in groups of three, with
-/// `separator`'s thousands between them.
-pub fn push_grouped(out: &mut String, whole: &str, separator: DecimalSeparator) {
+/// Writes the digits `whole` to `out` in groups of three, with `thousands`
+/// between them.
+pub fn push_grouped(out: &mut String, whole: &str, thousands: char) {
     for (at, digit) in whole.chars().enumerate() {
         if at > 0 && (whole.len() - at).is_multiple_of(3) {
-            out.push(char::from(separator.thousands()));
+            out.push(thousands);
         }
         out.push(digit);
     }
 }
 
 impl Number<'_> {
+    /// Whether its whole part starts with a zero that is not all of it, as
+    /// `022` does.
+    fn leading_zero(&self) -> bool {
+        self.whole.len() > 1 && self.whole.starts_with('0')
+    }
+
     fn value(&self) -> Option<Decimal> {
         let scale = u32::try_from(self.decimals.len())
             .ok()
@@ -207,8 +289,8 @@ impl Number<'_> {
     }
 }
 
-/// `word` as a number: perhaps a sign, digits perhaps grouped in thousands,
-/// then perhaps decimals.
+/// `word` as a number: perhaps a sign, digits perhaps grouped in thousands
+/// with `separator`'s or a grouping space, then perhaps decimals.
 fn number(word: &str, separator: DecimalSeparator) -> Option<Number<'_>> {
     let (negative, signed, unsigned) = if let Some(rest) = word.strip_prefix('+') {
         (false, true, rest)
@@ -226,11 +308,14 @@ fn number(word: &str, separator: DecimalSeparator) -> Option<Number<'_>> {
     if !all_digits(decimals) || (unsigned.contains(decimal) && decimals.is_empty()) {
         return None;
     }
-    let grouped = whole.contains(char::from(separator.thousands()));
-    let mut groups = whole.split(char::from(separator.thousands()));
+    let separator_thousands = char::from(separator.thousands());
+    let thousands = whole
+        .chars()
+        .find(|&c| c == separator_thousands || GROUPING_SPACES.contains(&c));
+    let mut groups = whole.split(|c: char| Some(c) == thousands);
     let first = groups.next()?;
     let in_thousands = groups.all(|group| group.len() == 3 && all_digits(group));
-    let first_fits = !first.is_empty() && all_digits(first) && (!grouped || first.len() <= 3);
+    let first_fits = !first.is_empty() && all_digits(first) && (thousands.is_none() || first.len() <= 3);
     if !in_thousands || !first_fits {
         return None;
     }
@@ -239,7 +324,7 @@ fn number(word: &str, separator: DecimalSeparator) -> Option<Number<'_>> {
         signed,
         whole,
         decimals,
-        grouped,
+        thousands,
     })
 }
 
@@ -247,7 +332,7 @@ fn number(word: &str, separator: DecimalSeparator) -> Option<Number<'_>> {
 /// the text writes it. Only for a list [`List::written_as_sum`].
 pub fn written_as_sum(text: &str, separator: DecimalSeparator) -> String {
     let mut written = String::with_capacity(text.len() + 8);
-    for (at, word) in text.split_whitespace().enumerate() {
+    for (at, word) in words(text).enumerate() {
         let Some(number) = number(word, separator) else {
             continue;
         };
