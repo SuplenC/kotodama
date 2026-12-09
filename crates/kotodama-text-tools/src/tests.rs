@@ -287,6 +287,28 @@ fn count_shows_the_counts_in_a_list_view() {
 }
 
 #[test]
+fn a_count_is_of_the_extensions_own_kind_and_carries_only_its_number() {
+    let Ok(Ran::Counts(view)) = run("count", &text("one two\nthree")) else {
+        panic!("count shows a View");
+    };
+    let ViewContent::List { items, .. } = view.content else {
+        panic!("a list View");
+    };
+    let typed_counts: Vec<Item> = (typed("one two").into_iter())
+        .map(|result| result.item)
+        .filter(|item| item.subtitle.as_deref() == Some("Count"))
+        .collect();
+    assert_eq!(typed_counts.len(), 3);
+
+    for item in items.iter().chain(&typed_counts) {
+        assert_eq!(item.kind.name(), "text-tools.count", "{}", item.title);
+        let number = item.title.split(' ').next().unwrap();
+        assert!(item.id.ends_with(&format!(":{number}")), "{}", item.id);
+        assert!(!item.id.contains("one"), "{}", item.id);
+    }
+}
+
+#[test]
 fn one_of_each_is_counted_in_the_singular() {
     let Ok(Ran::Counts(view)) = run("count", &text("a")) else {
         panic!("count shows a View");
