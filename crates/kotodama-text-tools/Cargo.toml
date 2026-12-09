@@ -12,6 +12,10 @@ repository.workspace = true
 base64 = "0.23.1"
 kotodama-extension = { path = "../kotodama-extension" }
 kotodama-protocol = { path = "../kotodama-protocol" }
+# Already in the workspace through regex. Its Unicode tables: which
+# characters are assigned letters, marks, digits, punctuation, symbols and
+# spaces, and the script of each letter, so random bytes aren't read as text.
+regex-syntax = "0.8.11"
 # `IgnoredAny`, so serde_json checks a JSON text without building its values.
 serde = "1.0.230"
 serde_json = "1.0.154"

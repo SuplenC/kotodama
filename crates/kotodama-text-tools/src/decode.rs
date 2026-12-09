@@ -1,8 +1,20 @@
 //! Text encoded as Base64 or percent-encoded, decoded.
 //!
-//! Each decodes only to text a reader can use: UTF-8 with no control
-//! character but a line break or a tab, and not only whitespace. Most bytes
-//! aren't that, which is what keeps a word from reading as Base64.
+//! Each decodes only to text a reader can use, which is what keeps a word,
+//! a number or a format string from reading as encoded text.
+//!
+//! Base64 reads when all of these hold:
+//!
+//! - It is the standard alphabet (`+`, `/`) or the URL-safe one (`-`, `_`), not both, with `=`
+//!   padding only at its end, perhaps wrapped in lines; whitespace around it is dropped.
+//! - Padded, it has at least [`MIN_PADDED`] characters with its padding. Unpadded, it has at least
+//!   [`MIN_UNPADDED`], and one of them is a digit or a symbol.
+//! - It isn't only hex digits, as a number or a hash is.
+//! - It decodes, its trailing bits zero, to UTF-8 that is plain text (`plain.rs`): not only
+//!   whitespace; every character an assigned letter, mark, digit, punctuation, symbol or space
+//!   separator, a zero-width joiner or non-joiner, a tab, a line feed, or a carriage return before
+//!   a line feed; and its letters from at most two scripts, where Han, Hiragana, Katakana, Bopomofo
+//!   and Hangul count as one.
 //!
 //! # Owns
 //!
@@ -12,36 +24,48 @@
 //!
 //! - The Readings that offer what is decoded: `results.rs`.
 
+mod plain;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_PAD_INDIFFERENT;
 use base64::engine::general_purpose::URL_SAFE_PAD_INDIFFERENT;
 
-/// The fewest Base64 characters read, padding aside: six bytes. Fewer are
-/// too often a short word or a code that happens to be Base64's letters.
-const MIN_BASE64: usize = 8;
+/// The fewest characters of padded Base64, its padding counted: two groups
+/// of four, four bytes or more. Padding is the mark of Base64 no word has,
+/// so the textbook `aGVsbG8=` reads, and `SGk=` doesn't.
+const MIN_PADDED: usize = 8;
+
+/// The fewest characters of unpadded Base64: nine bytes. A word with a
+/// digit or two is shorter, and of identifiers eight characters long
+/// (`ListTmp2`) about one in a hundred decodes to plain text by chance.
+const MIN_UNPADDED: usize = 12;
 
 /// `text` decoded from Base64, in the standard or the URL-safe alphabet,
-/// padded or not, perhaps wrapped in lines, if that is text.
-///
-/// It needs at least [`MIN_BASE64`] characters, and one of them a digit or
-/// a symbol, as nearly all Base64 has and no word does.
+/// padded or not, perhaps wrapped in lines, if it is Base64 and that is
+/// plain text, as the module's doc says.
 pub fn base64(text: &str) -> Option<String> {
     let text = text.trim();
     let mut encoded = Vec::with_capacity(text.len());
-    let (mut standard, mut url_safe, mut not_letter) = (false, false, false);
+    let (mut standard, mut url_safe, mut digit, mut hex) = (false, false, false, true);
     for byte in text.bytes() {
         match byte {
             b'\r' | b'\n' => continue,
             b'+' | b'/' => standard = true,
             b'-' | b'_' => url_safe = true,
-            b'0'..=b'9' => not_letter = true,
+            b'0'..=b'9' => digit = true,
             b'=' | b'A'..=b'Z' | b'a'..=b'z' => {}
             _ => return None,
         }
+        hex &= byte == b'=' || byte.is_ascii_hexdigit();
         encoded.push(byte);
     }
-    let unpadded = encoded.iter().take_while(|&&byte| byte != b'=').count();
-    if unpadded < MIN_BASE64 || !(not_letter || standard || url_safe) || (standard && url_safe) {
+    let padded = encoded.last() == Some(&b'=');
+    let long_enough = if padded {
+        encoded.len() >= MIN_PADDED
+    } else {
+        encoded.len() >= MIN_UNPADDED && (digit || standard || url_safe)
+    };
+    if !long_enough || hex || (standard && url_safe) {
         return None;
     }
     let engine = if url_safe {
@@ -50,7 +74,7 @@ pub fn base64(text: &str) -> Option<String> {
         &STANDARD_PAD_INDIFFERENT
     };
     let decoded = String::from_utf8(engine.decode(&encoded).ok()?).ok()?;
-    is_text(&decoded).then_some(decoded)
+    plain::is_plain_text(&decoded).then_some(decoded)
 }
 
 /// `text` with each `%` and two hex digits decoded, if it has one and that

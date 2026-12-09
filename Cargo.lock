@@ -986,6 +986,7 @@ dependencies = [
  "kotodama-extension",
  "kotodama-protocol",
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
