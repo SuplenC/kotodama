@@ -160,3 +160,66 @@ fn a_form_fields_pattern_that_isnt_a_regular_expression_is_rejected() {
         "{findings:?}"
     );
 }
+
+#[test]
+fn a_selected_text_pattern_that_isnt_a_regular_expression_fails_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("manifest.toml"),
+        "name = \"notes\"\ncommand = [\"./notes\"]\n[selected_text]\npatterns = ['(']",
+    )
+    .unwrap();
+    let mut out = Vec::new();
+
+    assert!(!check(&Options::new(dir.path()), &mut out));
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("the Selected text pattern `(`"), "{out}");
+}
+
+fn readings(id: u64, sort: &str, kind: &str) -> FromExtension {
+    message(&format!(
+        r#"{{"readings":{{"selected_text":{id},"done":true,"readings":[{{"sort":"{sort}","item":{}}}]}}}}"#,
+        item("sum", kind, "ctrl+o")
+    ))
+}
+
+#[test]
+fn readings_the_daemon_didnt_ask_for_are_flagged() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+
+    let findings = Seen::default().take(&manifest, readings(3, "maths", "notes.sum"));
+
+    assert!(
+        matches!(&findings[..], [Finding::Problem(problem)] if problem.contains("didn't send")),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_reading_whose_sort_isnt_a_name_is_rejected() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+
+    let findings = Seen::default().take(&manifest, readings(3, "Maths!", "notes.sum"));
+
+    assert!(
+        findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::Rejected(reason) if reason.contains("`Maths!`"))),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_reading_of_another_extensions_kind_is_rejected() {
+    let manifest = manifest("[selected_text]\npatterns = ['\\d']");
+
+    let findings = Seen::default().take(&manifest, readings(3, "maths", "todo.sum"));
+
+    assert!(
+        findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::Rejected(reason) if reason.contains("`todo.sum`"))),
+        "{findings:?}"
+    );
+}

@@ -6,104 +6,16 @@
 #[path = "support/harness.rs"]
 #[expect(dead_code, reason = "each test uses part of the harness")]
 mod harness;
+#[path = "support/selected.rs"]
+#[expect(dead_code, reason = "each test uses part of the desk")]
+mod selected;
 
-use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
 
 use harness::*;
 use kotodama_protocol::*;
 use kotodamad::daemon::Event;
-use kotodamad::selected_text::Changes;
-use kotodamad::selected_text::Text;
-
-const SECOND: Duration = Duration::from_secs(1);
-const BUDGET: Duration = Duration::from_millis(30);
-
-/// A Daemon with a menu and the `kotodama` command beside it, and `config`.
-struct Desk {
-    h: Harness,
-    menu: FrontEnd,
-    command: FrontEnd,
-}
-
-fn desk(config: &str) -> Desk {
-    desk_with(vec![], config)
-}
-
-fn desk_with(extensions: Vec<kotodamad::discovery::Found>, config: &str) -> Desk {
-    let mut h = Harness::with_config(extensions, harness::config(config));
-    let menu = h.front_end();
-    h.query(&menu, "");
-    let command = h.front_end();
-    h.advance(SECOND);
-    menu.drain();
-    command.drain();
-    Desk { h, menu, command }
-}
-
-impl Desk {
-    /// Where the desktop notes the primary selection's changes, while the
-    /// Daemon has it watch them.
-    fn changes(&self) -> Option<Arc<Changes>> {
-        self.h.outputs.4.borrow().clone()
-    }
-
-    /// The user highlights text in another window, at this moment.
-    fn highlight(&self) {
-        self.changes()
-            .expect("the desktop watches the primary selection")
-            .note(self.h.now);
-    }
-
-    /// The reads the Daemon asked of the desktop, each by its id and deadline.
-    fn reads(&self) -> Vec<(u64, Instant)> {
-        self.h.outputs.5.borrow().clone()
-    }
-
-    /// The desktop answers the read `id` with `text`.
-    fn answer(&mut self, id: u64, text: Option<&str>) {
-        let text = text.and_then(|text| Text::read(text.as_bytes().to_vec()));
-        self.h.event(Event::SelectedText { id, text });
-    }
-
-    fn toggle(&mut self) {
-        self.h.front_end_sends(&self.command, FromFrontEnd::Toggle);
-    }
-
-    fn open(&mut self, query: &str, view: Option<&str>) {
-        self.h.front_end_sends(
-            &self.command,
-            FromFrontEnd::Open {
-                query: query.into(),
-                view: view.map(Into::into),
-            },
-        );
-    }
-
-    fn menu_says(&mut self, message: FromFrontEnd) {
-        self.h.front_end_sends(&self.menu, message);
-    }
-
-    /// What the menu was asked to do since last asked: open or toggle.
-    fn asked(&self) -> Vec<ToFrontEnd> {
-        self.menu
-            .drain()
-            .into_iter()
-            .filter(|message| matches!(message, ToFrontEnd::Toggle | ToFrontEnd::Open { .. }))
-            .collect()
-    }
-
-    /// Highlights, then toggles the menu open `after` that, and answers the
-    /// read with `text`.
-    fn open_on(&mut self, text: &str, after: Duration) {
-        self.highlight();
-        self.h.advance(after);
-        self.toggle();
-        let (id, _) = *self.reads().last().expect("the open reads the Selected text");
-        self.answer(id, Some(text));
-    }
-}
+use selected::*;
 
 #[test]
 fn the_desktop_watches_the_primary_selection_from_the_start() {

@@ -1217,6 +1217,72 @@ fn the_selected_text_prints_redacted_in_debug_output() {
 }
 
 #[test]
+fn a_reading_prints_its_sort_and_nothing_of_its_item() {
+    let reading = Reading {
+        item: Item {
+            id: "sum-of-475,237".into(),
+            kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
+            title: "143,636".into(),
+            subtitle: Some("+475,237 -331,601".into()),
+            keywords: vec!["475,237".into()],
+            ..items()[0].clone()
+        },
+        sort: "maths".into(),
+    };
+    let message = FromExtension::Readings {
+        selected_text: 4,
+        readings: vec![reading.clone()],
+        done: true,
+    };
+
+    let printed = [format!("{reading:?}"), format!("{message:?}"), format!("{message:#?}")];
+
+    assert_eq!(printed[0], r#"Reading { sort: "maths", item: <redacted> }"#);
+    for printed in printed {
+        for secret in ["143,636", "475,237", "sum-of"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+    }
+}
+
+#[test]
+fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
+    let item = Item {
+        id: "selected-text".into(),
+        kind: ItemKind::Text {
+            text: "+475,237 -331,601".into(),
+        },
+        title: "+475,237 -331,601".into(),
+        subtitle: Some("+475,237".into()),
+        ..items()[0].clone()
+    };
+    let row = ShownResult {
+        extension: "kotodama".into(),
+        item: item.clone(),
+        contributed: Vec::new(),
+        highlights: Vec::new(),
+        alias: None,
+        unavailable: None,
+        primary: None,
+    };
+
+    let printed = [format!("{item:?}"), format!("{item:#?}"), format!("{row:?}")];
+
+    for printed in printed {
+        assert!(!printed.contains("475,237"), "{printed}");
+        assert!(printed.contains("selected-text"), "{printed}");
+    }
+}
+
+#[test]
+fn an_item_of_another_kind_prints_in_full() {
+    let printed = format!("{:?}", items()[0]);
+
+    assert!(printed.contains(r#"title: "Firefox""#), "{printed}");
+    assert!(printed.contains(r#"subtitle: Some("Web browser")"#), "{printed}");
+}
+
+#[test]
 fn a_message_without_the_selected_text_prints_in_full() {
     let message = ToExtension::FilterView {
         view: "notes".into(),
