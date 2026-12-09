@@ -10,4 +10,5 @@ A Bundled extension. Maintained by hand: fix stale lines when you find them, and
 - `colour.rs`: `parse` (hex, `rgb()`/`rgba()`, `hsl()`/`hsla()`), `Colour::format`, `Notation`, tests in `colour/tests.rs`.
 - `decode.rs`: `base64` (either alphabet, padded or not, wrapped; the exact rule in its doc), `percent` (no whitespace inside, every `%` an escape); each only to text, tests in `decode/tests.rs`. `decode/plain.rs`: `is_plain_text` (assigned letters, marks, digits, punctuation, symbols and spaces, letters of at most two scripts; tables from `regex-syntax`), tests in `decode/plain/tests.rs`.
 - `tests.rs`: `lib.rs`'s and `results.rs`'s unit tests: the Readings, the app's Results, every Action, and the bounds.
+- `../tests/bounds.rs`: answering the longest text takes work linear in it, counted as allocations and their bytes by a counting allocator.
 - `../tests/extension.rs`: the Extension over its stdio, and the Manifest's patterns compiled as the Daemon compiles them (what it reads is sent, no word is).
