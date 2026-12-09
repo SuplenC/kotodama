@@ -893,6 +893,8 @@ fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
         "deadbeef",
         "a1b2c3",
         "0053D5E6",
+        "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d",
+        "0053d5e6f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c60053d5e6f1a2b3c4d5e6f7a8b9c0d1e",
         "commit 0053d5e",
         "https://github.com/o/r",
         "https://example.com/o/r/issues/1",
@@ -914,5 +916,28 @@ fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
         "The quick brown fox",
     ] {
         assert!(!sent(text), "{text:?} is sent");
+    }
+}
+
+#[test]
+fn the_patterns_send_a_sha_of_7_to_40_hex_digits_with_a_letter_and_a_digit() {
+    let manifest = Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
+    let found = kotodamad::discovery::Found::new(manifest, PathBuf::new()).expect("the patterns compile");
+    let sent = |text: &str| found.patterns.iter().any(|pattern| pattern.is_match(text));
+
+    for length in 1..=80 {
+        for split in 0..=length {
+            for (first, second) in [("1", "a"), ("a", "1"), ("0", "f")] {
+                let text = format!("{}{}", first.repeat(split), second.repeat(length - split));
+                let both = split > 0 && split < length;
+
+                assert_eq!(sent(&text), both && (7..=40).contains(&length), "{text:?}");
+            }
+            if split < length {
+                let text = format!("{}1{}", "a".repeat(split), "a".repeat(length - split - 1));
+
+                assert_eq!(sent(&text), length > 1 && (7..=40).contains(&length), "{text:?}");
+            }
+        }
     }
 }
