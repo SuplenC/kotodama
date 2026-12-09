@@ -458,7 +458,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let Some(session) = self.sessions.get(&front_end) else {
             return false;
         };
-        let Some(source) = self.source_of(session, &result.extension, &result.id) else {
+        let Some(source) = self.shown_source(session, &result.extension, &result.id) else {
             return false;
         };
         session

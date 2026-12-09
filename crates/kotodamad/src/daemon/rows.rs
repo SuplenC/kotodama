@@ -65,7 +65,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Where the Result named by an Extension's name and an Item id comes from
-    /// in this session, if it is there.
+    /// in this session, if it is there. Never a Reading: the Fixed menu, an
+    /// Alias or the History naming an id reaches an Item, and a Reading is
+    /// reached only as its own row ([`shown_source`](Self::shown_source)).
     pub(super) fn source_of(&self, session: &Session, extension: &str, id: &str) -> Option<Source> {
         if extension == OWN {
             return self.own_source(id);
@@ -75,10 +77,16 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return Some(Source::Indexed(slot));
         }
         let live = session.live[ext.0].results.iter().position(|live| live.item.id == id);
-        match live {
-            Some(n) => Some(Source::Live(ext, n as u32)),
-            None => self.readings.find(ext, id).map(Source::Reading),
-        }
+        live.map(|n| Source::Live(ext, n as u32))
+    }
+
+    /// Where the row a Front end names comes from in this session: what
+    /// [`source_of`](Self::source_of) finds, or else a Reading of the open.
+    pub(super) fn shown_source(&self, session: &Session, extension: &str, id: &str) -> Option<Source> {
+        self.source_of(session, extension, id).or_else(|| {
+            let ext = self.extension_named(extension)?;
+            self.readings.find(ext, id).map(Source::Reading)
+        })
     }
 
     /// Where the Result named by an Extension's name and an Item id comes
@@ -107,13 +115,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// or else the one [`source_of`](Self::source_of) finds.
     pub(super) fn sources_of(&self, session: &Session, extension: &str, id: &str) -> Vec<Source> {
         if extension != IDENTITIES {
-            // The History keeps nothing under a Reading's own id, so it
-            // names an Item of that id the Reading may share.
-            let source = self.source_of(session, extension, id);
-            return source
-                .filter(|source| !matches!(source, Source::Reading(_)))
-                .into_iter()
-                .collect();
+            return self.source_of(session, extension, id).into_iter().collect();
         }
         let indexed = self.index.identified(id).map(Source::Indexed);
         let live = session.live.iter().enumerate().flat_map(|(ext, live)| {
