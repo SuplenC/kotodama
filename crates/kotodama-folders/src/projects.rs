@@ -17,7 +17,8 @@
 //! - The tmux session is the name with every `.` made `_`.
 //!
 //! Each repository's remote on a forge is read from its git config as it is found: one small file
-//! per repository and submodule, none per worktree, which shares its repository's.
+//! per repository and submodule, none per worktree, which shares its repository's. A config that
+//! isn't a regular file of UTF-8 text up to [`CONFIG_LIMIT`] names no remote.
 //!
 //! # Owns
 //!
@@ -37,6 +38,7 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
@@ -185,9 +187,35 @@ fn git_dir(path: &Path, names: &[(OsString, Kind)]) -> Option<PathBuf> {
     (has("HEAD", Kind::File) && has("objects", Kind::Dir) && has("refs", Kind::Dir)).then(|| path.to_owned())
 }
 
+/// The most of a git config read for its remotes. Git writes a few lines for each remote and each
+/// branch it tracks, so a config takes this much only with thousands of them; anything bigger is
+/// left unread rather than held in memory during a scan.
+const CONFIG_LIMIT: u64 = 256 * 1024;
+
 /// The repository on a forge that the remotes in the git config of `git_dir` name.
 fn remote(git_dir: &Path) -> Option<Repository> {
-    forge::remote(&fs::read_to_string(git_dir.join("config")).ok()?)
+    forge::remote(&read_config(&git_dir.join("config"))?)
+}
+
+/// The git config at `path`, if it is a regular file of UTF-8 text no bigger than
+/// [`CONFIG_LIMIT`]. Opening a FIFO waits for a writer and a device may never end, either of which
+/// would hold up the scan, so only a regular file is opened.
+fn read_config(path: &Path) -> Option<String> {
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > CONFIG_LIMIT {
+        return None;
+    }
+    let mut text = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(CONFIG_LIMIT + 1)
+        .read_to_end(&mut text)
+        .ok()?;
+    // A file that grew since it was looked at is as big as one that was.
+    if text.len() as u64 > CONFIG_LIMIT {
+        return None;
+    }
+    String::from_utf8(text).ok()
 }
 
 /// The git dir a repository's `.git` names: the folder itself, or the one a
