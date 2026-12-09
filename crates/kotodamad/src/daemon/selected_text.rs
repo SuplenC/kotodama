@@ -210,7 +210,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
 
     /// Takes the Readings the Extension `id` answered the open
     /// `selected_text` with. One for an earlier open, or from an Extension
-    /// not asked, is dropped; one the Daemon refuses is rejected.
+    /// not asked, is dropped; one the Daemon refuses is rejected, among
+    /// them one with the id of a Result the Extension holds already.
     pub(super) fn take_readings(
         &mut self,
         id: ExtensionId,
@@ -220,7 +221,14 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         now: Instant,
     ) {
         let name = self.extensions[id.0].name().to_owned();
-        let Taken::Kept { added, rejected } = self.readings.take(id, &name, selected_text, readings, done) else {
+        let (index, views, sessions) = (&self.index, &self.views, &self.sessions);
+        let holds = |item: &str| {
+            index.find(id, item).is_some()
+                || views.item(id, item).is_some()
+                || (sessions.values()).any(|session| session.live[id.0].results.iter().any(|live| live.item.id == item))
+        };
+        let Taken::Kept { added, rejected } = self.readings.take(id, &name, selected_text, readings, done, holds)
+        else {
             log::debug!("{name}: dropping Readings for an opening that is over");
             return;
         };

@@ -173,10 +173,20 @@ impl Readings {
     }
 
     /// Takes the Readings `extension`, called `name`, gave the open `id`, and
-    /// whether it is `done`. A Reading whose sort isn't a name, or of
-    /// another Extension's kind, is refused; past [`MAX_READINGS`] one is
+    /// whether it is `done`. A Reading whose sort isn't a name, of another
+    /// Extension's kind, or whose id is one the Extension `holds` (an
+    /// Item, a Live result or a View Item of its own) or one of its
+    /// Readings of the open has, is refused; past [`MAX_READINGS`] one is
     /// dropped.
-    pub fn take(&mut self, extension: ExtensionId, name: &str, id: u64, readings: Vec<Reading>, done: bool) -> Taken {
+    pub fn take(
+        &mut self,
+        extension: ExtensionId,
+        name: &str,
+        id: u64,
+        readings: Vec<Reading>,
+        done: bool,
+        holds: impl Fn(&str) -> bool,
+    ) -> Taken {
         if !self.expects(extension, id) {
             return Taken::Dropped;
         }
@@ -201,6 +211,16 @@ impl Readings {
                     "Reading `{}` has another Extension's kind `{}`; name your own kinds `{name}.<kind>`",
                     item.id,
                     item.kind.name()
+                ));
+                continue;
+            }
+            // A Result is named by its Extension and id alone, so a second
+            // of the same id would run the first one's Actions.
+            if holds(&item.id) || self.find(extension, &item.id).is_some() {
+                rejected.push(format!(
+                    "Reading `{}` has the id of another of your Results; give each Reading an id none of your \
+                     Items, Live results, View Items or other Readings of the opening has",
+                    item.id
                 ));
                 continue;
             }

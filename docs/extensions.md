@@ -113,7 +113,7 @@ Both sides use the fastest format they share, in the order postcard, protobuf, m
 - an Item of another Extension's kind;
 - `request_action_catalog` without `action_catalog = true`;
 - `target_action` for an Action the Manifest doesn't declare with `targeted = true`;
-- a Reading whose `sort` isn't a name, or whose Item has another Extension's kind (see [Readings of the Selected text](#readings-of-the-selected-text)).
+- a Reading whose `sort` isn't a name, whose Item has another Extension's kind, or whose id one of your Items, Live results, View Items or other Readings of the opening has (see [Readings of the Selected text](#readings-of-the-selected-text)).
 
 It also says when it takes a message but drops part of it, and keeps the rest:
 
@@ -260,7 +260,7 @@ The text is whole, at most 64 kB, and never only whitespace. Answer with `readin
 ]}}
 ```
 
-- `item` is an ordinary Item of one of your kinds. Its title is the result, its subtitle what it was read from, and its `keywords` the words that find it once the user types, such as `sum` or `json`. Its id and title are yours: the History never keeps them. Give it an id none of your Items has, since an Item of the same id is the one the menu runs. The Daemon takes up to 16 Readings from you per opening and drops the rest.
+- `item` is an ordinary Item of one of your kinds. Its title is the result, its subtitle what it was read from, and its `keywords` the words that find it once the user types, such as `sum` or `json`. Its id and title are yours: the History never keeps them. Give it an id of its own: the Daemon rejects a Reading whose id one of your Items, Live results or View Items has, or another of your Readings of that opening. The Daemon takes up to 16 Readings from you per opening and drops the rest.
 - Its Actions are yours alone: no Contributed action reaches a Reading, of any kind, `text` included, so what you read from the text goes to no other Extension.
 - Its primary Action copies the result (`{"copy": {"text": "143636"}}`), which closes the menu, and its second, "Paste result", pastes it (`{"paste": {"text": "143636"}}`), which replaces the highlight where the window allows it. A Reading that opens something, such as a link, opens it on Enter instead.
 - `sort` says what you recognised: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date` or `maths`, from most specific to least, which is the order the menu shows Readings in until the user's picks say otherwise; or a lowercase name of your own, shown after those. The Empty query shows the first two Readings in that order, above the row for the text itself; the others show once the user types a word that finds them. The History keeps which sort the user picked for which sorts were on offer, and nothing of the text.
