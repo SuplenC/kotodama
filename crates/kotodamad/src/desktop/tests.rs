@@ -295,7 +295,7 @@ mod primary_selection {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("wayland-test");
         let seatless = Compositor::start_without_seat(socket.clone());
-        let (events, _answers) = mpsc::channel();
+        let (events, answers) = mpsc::channel();
         let mut wayland = Wayland::on(seatless.display(), events);
         wayland.watch_selection(Some(Arc::new(Changes::new(Instant::now()))));
         // Six connections it couldn't use put the next wait 3.2 s off.
@@ -303,7 +303,10 @@ mod primary_selection {
         drop(seatless);
         let compositor = Compositor::start(socket.clone());
         wayland.output(Output::Copy(Clipboard::Text("copied".into())));
-        compositor.wait_for_devices(1);
+        // Answered once the copy is done, on the client the copy set up.
+        wayland.read_selection(1, Instant::now() + WAIT);
+        answers.recv_timeout(PATIENCE).expect("the desktop thread answers");
+        assert_eq!(compositor.selections(), 1);
 
         drop(compositor);
         let compositor = Compositor::start(socket);
