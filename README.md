@@ -519,12 +519,15 @@ engines = [
     { name = "Google", url = "https://www.google.com/search?q={query}" },
     { name = "Wikipedia", url = "https://en.wikipedia.org/w/index.php?search={query}" },
 ]
-# What Translate and Define open, with the text where `{query}` is and the
-# locale's language (`LC_ALL`, `LC_MESSAGES` or `LANG`; `en` under `C`) where
-# `{language}` is. These are the defaults: Google Translate from the language
-# it detects into yours, and the English Wiktionary.
+# What Translate and Define open, with the text where `{query}` is and your
+# language where `{language}` is: the first in `LANGUAGE`, as gettext reads
+# it, else the locale's (`LC_ALL`, `LC_MESSAGES` or `LANG`), `en` under `C`.
+# It is the ISO 639 code, such as `pl`, and for Translate, Chinese with its
+# written form, `zh-TW` or `zh-CN`, as Google Translate needs. These are the
+# defaults: Google Translate from the language it detects into yours, and the
+# Wiktionary in your language.
 translate = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate"
-define = "https://en.wiktionary.org/w/index.php?search={query}"
+define = "https://{language}.wiktionary.org/w/index.php?search={query}"
 ```
 
 It is a Live query Extension whose `manifest.toml` sets `fallback = true` under `[live_query]`, with a debounce of 0 so it may answer with an address, and signs up for the Selected text under `[selected_text]`. Its triggers send it what may be an address on any keystroke; anything else it is sent only when the rows aren't full, so a keystroke whose real matches fill the rows costs nothing. It does no network calls. Its `manifest.toml` runs `./kotodama-web-search`, so a package installs the binary next to it in `$XDG_DATA_DIRS/kotodama/extensions/web-search/`.

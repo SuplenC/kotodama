@@ -8,7 +8,7 @@
 //! - The settings: `engines` and the default engines, and the `translate` and `define` pages.
 //! - What counts as an address, and the scheme it opens with.
 //! - What counts as an email address, and the Reading of a link or one.
-//! - The language pages are asked for, from the locale.
+//! - The language pages are asked for, from `LANGUAGE` and the locale.
 //! - The Live query results for a query, and what an Action on one of its Items or on plain text
 //!   does.
 //!
@@ -59,8 +59,9 @@ pub const LANGUAGE: &str = "{language}";
 pub const DEFAULT_LANGUAGE: &str = "en";
 /// Google Translate, from the language it detects into the locale's.
 pub const DEFAULT_TRANSLATE: &str = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate";
-/// The English Wiktionary, which goes straight to a word's entry, and searches for anything else.
-pub const DEFAULT_DEFINE: &str = "https://en.wiktionary.org/w/index.php?search={query}";
+/// The Wiktionary in the locale's language, which goes straight to a word's entry, and searches
+/// for anything else.
+pub const DEFAULT_DEFINE: &str = "https://{language}.wiktionary.org/w/index.php?search={query}";
 /// The most characters of plain text put in a URL. Google Translate takes no more, and the
 /// encoded URL stays far below the 128 kB the kernel allows one argument of a program it starts.
 pub const MAX_QUERY_CHARS: usize = 5000;
@@ -170,11 +171,11 @@ impl Config {
     /// The settings in `table`, the pages asking for `language`. A setting that can't be read
     /// is logged, and its default applies.
     #[must_use]
-    pub fn read(table: &Table, language: &str) -> Self {
+    pub fn read(table: &Table, language: &Language) -> Self {
         Config {
             engines: engines(table),
-            translate: page(table, TRANSLATE, DEFAULT_TRANSLATE).replace(LANGUAGE, language),
-            define: page(table, DEFINE, DEFAULT_DEFINE).replace(LANGUAGE, language),
+            translate: page(table, TRANSLATE, DEFAULT_TRANSLATE).replace(LANGUAGE, &language.translate),
+            define: page(table, DEFINE, DEFAULT_DEFINE).replace(LANGUAGE, &language.code),
         }
     }
 }
@@ -194,26 +195,66 @@ fn page<'a>(table: &'a Table, key: &str, default: &'a str) -> &'a str {
     }
 }
 
-/// The language of the locale messages are in: the first of `LC_ALL`, `LC_MESSAGES` and `LANG`
-/// that is set and not empty, read by [`language`].
-pub fn system_language() -> String {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .into_iter()
-        .filter_map(|var| env::var(var).ok())
-        .find(|value| !value.is_empty())
-        .unwrap_or_default();
-    language(&locale)
+/// The language the `translate` and `define` pages are asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Language {
+    /// The ISO 639 code, such as `pl`: `{language}` in `define`.
+    pub code: String,
+    /// The code with the region for a language Google Translate tells written forms apart in by
+    /// it, `zh-TW` or `zh-CN`, or else the code: `{language}` in `translate`.
+    pub translate: String,
 }
 
-/// The ISO 639 language code a POSIX locale name starts with, such as `pl` for `pl_PL.UTF-8`, or
-/// [`DEFAULT_LANGUAGE`] for one that names none, as `C` and `POSIX` do.
-pub fn language(locale: &str) -> String {
-    let code = locale.split(['_', '.', '@']).next().unwrap_or_default();
-    if (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphabetic()) {
-        code.to_ascii_lowercase()
-    } else {
-        DEFAULT_LANGUAGE.to_owned()
+/// The language messages are wanted in, read from the environment as gettext reads it:
+/// [`language_from`].
+#[must_use]
+pub fn system_language() -> Language {
+    language_from(|name| env::var(name).ok())
+}
+
+/// The language messages are wanted in, with `var` reading the environment: the first entry of
+/// `LANGUAGE`, gettext's priority list, unless the locale is `C` or `POSIX`, where gettext
+/// ignores it; else the locale, the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set and
+/// not empty.
+fn language_from(var: impl Fn(&str) -> Option<String>) -> Language {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(&var)
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let preferred = var("LANGUAGE").and_then(|list| list.split(':').find(|entry| !entry.is_empty()).map(str::to_owned));
+    match preferred {
+        Some(entry) if !is_c(&locale) => language(&entry),
+        _ => language(&locale),
     }
+}
+
+/// Whether `locale` is the `C` or `POSIX` locale, or none, which is `C`.
+fn is_c(locale: &str) -> bool {
+    let name = locale.split(['.', '@']).next().unwrap_or_default();
+    matches!(name, "" | "C" | "POSIX")
+}
+
+/// The language a POSIX locale name, such as `pl_PL.UTF-8`, names: its ISO 639 code, `pl`, or
+/// [`DEFAULT_LANGUAGE`] for one that names none, as `C` and `POSIX` do.
+#[must_use]
+pub fn language(locale: &str) -> Language {
+    let mut parts = locale.split(['.', '@']).next().unwrap_or_default().split('_');
+    let code = parts.next().unwrap_or_default();
+    if !(2..=3).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return Language {
+            code: DEFAULT_LANGUAGE.to_owned(),
+            translate: DEFAULT_LANGUAGE.to_owned(),
+        };
+    }
+    let code = code.to_ascii_lowercase();
+    let region = parts.next().unwrap_or_default().to_ascii_uppercase();
+    let translate = match (code.as_str(), region.as_str()) {
+        ("zh", "TW" | "HK" | "MO") => "zh-TW".to_owned(),
+        ("zh", "CN" | "SG") => "zh-CN".to_owned(),
+        _ => code.clone(),
+    };
+    Language { code, translate }
 }
 
 /// The address `query` names, ready to open, if it looks like one:

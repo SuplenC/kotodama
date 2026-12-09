@@ -23,9 +23,10 @@
 //!     { name = "YouTube", url = "https://www.youtube.com/results?search_query={query}" },
 //! ]
 //! # What Translate and Define open: `{query}` is the text, percent-encoded,
-//! # and `{language}` the locale's language, such as `pl` (`en` under `C`).
+//! # and `{language}` the language, the first in `LANGUAGE` or the locale's,
+//! # such as `pl` (`en` under `C`; `zh-TW` or `zh-CN` for Translate).
 //! translate = "https://translate.google.com/?sl=auto&tl={language}&text={query}&op=translate"
-//! define = "https://en.wiktionary.org/w/index.php?search={query}"
+//! define = "https://{language}.wiktionary.org/w/index.php?search={query}"
 //! ```
 //!
 //! # Owns
