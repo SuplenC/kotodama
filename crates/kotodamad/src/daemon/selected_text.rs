@@ -12,16 +12,18 @@
 //! Once the text is read, it goes to each running Extension that signed up
 //! for it, isn't refused and has a pattern that matches it, and the menus
 //! wait on, until every one is done or the same budget, counted from the
-//! request, is up. Then the menus showing the Empty query get it, Readings
-//! and the plain row first, before they are asked to open; a Reading that
-//! comes later is a Late Result, with the open as its keystroke.
+//! request, is up. Then the menu the open is for, showing the Empty query,
+//! gets it, Readings and the plain row first, before it is asked to open; a
+//! Reading that comes later is a Late Result, with the open as its
+//! keystroke.
 //!
 //! # Owns
 //!
 //! - Reading `[selected_text]`, the desktop's watching, and `Status`'s readers and refusals.
 //! - Which opens read the Selected text, starting the read, and asking for Readings.
 //! - Taking in Readings, and the plain row's Actions.
-//! - The menus' visibility, from `Shown` to `Hidden` or `Closed`.
+//! - The menus' visibility, from `Shown` to `Hidden` or `Closed`, and the menu each open is read
+//!   for, the one whose Empty query gets the rows and whose hiding ends the open.
 //!
 //! # Not here
 //!

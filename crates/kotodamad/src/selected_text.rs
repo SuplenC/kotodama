@@ -16,9 +16,11 @@
 //!                            └──deadline, no text──▶ none (the open goes on)
 //! ```
 //!
-//! The open is over once its menu hides, closes or goes away, whether or
-//! not it ever showed, or once the menu is asked to open or close again:
-//! the text never outlives it.
+//! The open is over once the menu it was read for hides, closes or goes
+//! away, whether or not it ever showed, or once the menu is asked to open
+//! or close again: the text never outlives it. A `Hidden` or `Closed` that
+//! comes while the open still waits is of the showing before, and ends
+//! nothing.
 //!
 //! The search side reads the text of this open through
 //! [`SelectedText::text`], and marks it used through

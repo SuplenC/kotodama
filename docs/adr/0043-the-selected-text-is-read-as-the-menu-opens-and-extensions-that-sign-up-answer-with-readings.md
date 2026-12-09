@@ -25,11 +25,12 @@ Highlighting text in a window and opening the menu should offer what can be done
 The rule covers the text read as the menu opens: **the Daemon and the Extensions never store it**.
 
 - **It is read only on a plain open that finds a fresh change.** Until then a change of the primary selection is noted by its time alone, and its text is never read.
-- **Nothing keeps it.** Not the History, the Usage log, a cache or a file; the Daemon drops it when the menu hides, and an Extension keeps none of it once it has answered. The History keeps only the sorts of Readings picked (below).
+- **Nothing keeps it.** Not the History, the Usage log, a cache or a file; the Daemon drops it when the menu it was read for hides, and an Extension keeps none of it once it has answered. The History keeps only the sorts of Readings picked (below).
 - **It never reaches a log.** What carries it prints `<redacted>` in its place when debug-formatted:
   - `ItemKind::Text` its text, and `ToExtension::SelectedText` its text;
   - an `Item` of kind `text` its title and subtitle as well, since they show a line of that text;
   - a `Reading` its `sort` alone, and its whole Item as `<redacted>`: the title is worked out from the text, and the id and subtitle may hold it;
+  - a `ShownResult`, the row a Front end gets, its Item as `<redacted>` beside its kind: nothing in a row tells a Reading's from another's;
   - in the Daemon, the event that brings the text, the Readings it holds, and the plain row, none of which prints anything of the text or of a Reading's Item.
 - **It leaves the machine** only when the user runs an Action that needs the network, such as the web search.
 
@@ -52,7 +53,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 
 - **Nothing new happens without fresh Selected text.** On a plain open the Daemon loads the atomic: no change within `fresh_seconds`, a change that was the menu's own, or one already used (below) ends it there. That is one load and two comparisons; the menu opens as it does without the feature.
 - **With fresh Selected text, the desktop thread reads the offer it holds**: a pipe, `receive` in the best text MIME type (the clipboard Extension's order, UTF-8 first), then reads until end of file, until 64 kB and one byte, or until the deadline, 30 ms after the request. Empty, only whitespace, over 64 kB, not UTF-8, or the deadline passed: no Selected text this open, and a slow source has lost its turn. The text goes to the Daemon's thread as an `Event`.
-- **The Daemon holds the open back**, as `open --view` holds it for its View (ADR 0014), until every Extension asked has answered `done` or the 30 ms from the request are up. It then ranks the Empty query with the Readings in and passes `Open` or `Toggle` on, so the first frame shows them. A Reading that comes later is a Late Result (ADR 0020), with the open as its keystroke.
+- **The Daemon holds the open back**, as `open --view` holds it for its View (ADR 0014), until every Extension asked has answered `done` or the 30 ms from the request are up. It then ranks the Empty query of the menu it opens with the Readings in, and passes `Open` or `Toggle` on, so the first frame shows them. Another menu on the Empty query is no keystroke of this open, and keeps its rows and its moved selection. A Reading that comes later is a Late Result (ADR 0020), with the open as its keystroke.
 - **Whether a `toggle` opens the menu** the Daemon knows from `Shown` and `Hidden`, which every Front end sends. A `toggle` that closes the menu reads nothing.
 
 ## Asking for Readings
@@ -67,7 +68,8 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
   At least one pattern; the Daemon refuses a Manifest whose pattern doesn't compile, as it does a trigger. A pattern matches anywhere in the text unless it is anchored.
 - **`ToExtension::SelectedText { id, text }`** goes, once per plain open, to each running, usable Extension that signed up, isn't refused, and has a pattern that matches the Selected text. Nothing else sends an Extension the text, except a run of its Contributed action on the plain row (below).
 - **`FromExtension::Readings { selected_text, readings, done }`** answers it, in as many batches as the Extension likes, the last marked `done` even when it found nothing, so the open waits no longer than it must. Each `Reading` is an ordinary `Item` and its `sort`.
-- **A Reading's `sort`** names what it recognised. The sorts the Bundled extensions use, most specific first, are `READING_SORTS` in the protocol: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date`, `maths`. Another Extension may name its own sort, a lowercase name; it ranks after these. The Daemon rejects a Reading whose sort isn't a name.
+- **A Reading's `sort`** names what it recognised. The sorts the Bundled extensions use, most specific first, are `READING_SORTS` in the protocol: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date`, `maths`. Another Extension may name its own sort, a lowercase name; it ranks after these.
+- **What the Daemon refuses.** It rejects, with a `ToExtension::Rejected` that says why, a Reading whose sort isn't a name, whose Item is of another Extension's kind, or whose id one of its Extension's Items, Live results or View Items has, or another of its Readings of the open: a Result is named by its Extension and id alone, so a second of the same id would run the first one's Actions. It takes up to 16 Readings from one Extension per open, across its batches, and drops the rest. Readings for an open that is over, from an Extension not asked, or sent after its `done`, are dropped without a word.
 - **Not a Live query.** A Live query is the query, sent per keystroke after its debounce; this is the Selected text, sent once per open and never the query. An Extension may have both. The ids are counted apart from Live queries' and name the open. There is no cancel: once the menu hides or opens again, answers to the old id are dropped.
 - **What an Extension does with a Reading's Actions.** The primary Action copies the result (`Outcome::Copy`, which closes the menu), and the second, "Paste result", pastes it (`Outcome::Paste`). A Reading that opens something has that as its primary instead. The Daemon adds nothing to a Reading's Actions: **no Contributed action reaches a Reading**, whatever its kind, `text` included, so what was read from the text goes to no Extension but the one that read it.
 
@@ -82,7 +84,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 
 - **On the Empty query, at most three rows come first: up to two Readings, then the plain row.** With no Reading the plain row is the first Result. Readings past the second aren't on the Empty query; they stay in the search, where typing finds them. The usual Empty query follows, each thing once. The rows are put ahead of the ranking that stands (ADR 0023), which is ranked no differently and never holds them.
 - **The Readings' order.** First the sorts habit has picked for this sort of Selected text, by their Frecency (below). Then by `READING_SORTS`, then any other sort by name, then in the order the Extensions answered. The first two in this order are the ones on the Empty query.
-- **Once the user types**, every Reading and the plain row join the search as ordinary Results. They are matched as the Daemon's own Results are, a handful scanned on every keystroke: a Reading by its title and keywords, so `sum` or `json` finds the Reading that offers it; the plain row by the keywords of its Actions, own and Contributed, and the Action whose keyword the query names is primary, as with a Verb (ADR 0038): `translate` finds the plain row with Translate on Enter. They carry no Frecency of their own and are no answers.
+- **Once the user types**, every Reading and the plain row join the search as ordinary Results. They are matched as the Daemon's own Results are, a handful scanned on every keystroke: a Reading by its title, names and keywords, weak ones too, as any Result, but never by its subtitle, which may be the text itself, so `sum` or `json` finds the Reading that offers it; the plain row by the keywords of its Actions, own and Contributed, and never by the text, and the Action whose keyword the query names is primary, as with a Verb (ADR 0038): `translate` finds the plain row with Translate on Enter. They carry no Frecency of their own and are no answers.
 
 ## Habit without the text
 
@@ -95,7 +97,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 
 - **Once an Action runs on a Reading or the plain row**, that change of the primary selection is used: the Daemon notes its time, and offers nothing until the next change.
 - **Esc, or closing without running anything**, leaves it on offer until `fresh_seconds` have passed since the change.
-- **The text and the Readings are dropped when the menu hides** (`Hidden`, `Closed`). Nothing keeps them between opens: a later open within the time reads the offer again.
+- **The text and the Readings are dropped when the menu they were read for hides** (`Hidden`, `Closed`) or goes away, or when the menu is asked to open or close again. Another menu hiding ends nothing, nor does a `Hidden` or `Closed` that comes while the open still waits for the text or its Readings: the menu hasn't been asked to open yet, so it is of the showing before. Nothing keeps them between opens: a later open within the time reads the offer again.
 
 ## Config and `kotodama check`
 
