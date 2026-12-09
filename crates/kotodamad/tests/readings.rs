@@ -302,7 +302,7 @@ fn the_plain_row_offers_the_contributed_actions_on_text() {
 #[test]
 fn enter_on_the_plain_row_runs_the_web_search_when_it_is_on_offer() {
     let (mut d, _exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "",
     );
 
@@ -334,7 +334,7 @@ fn without_the_primary_action_on_offer_enter_copies() {
 fn primary_action_names_what_enter_runs() {
     let (mut d, _exts) = calculator_desk(
         vec![
-            text_action("web-search", "search", "Search the web", &["search"]),
+            text_action("web-search", "search", "Search the Web", &["search"]),
             text_action("translate", "translate", "Translate", &["translate"]),
         ],
         "[selected_text]\nprimary_action = \"translate/translate\"",
@@ -355,7 +355,7 @@ fn primary_action_names_what_enter_runs() {
 #[test]
 fn a_refused_extensions_actions_are_withheld_from_the_plain_row() {
     let (mut d, _exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "[selected_text]\nrefused = [\"web-search\"]",
     );
     d.open_on("bonjour", SECOND);
@@ -377,7 +377,7 @@ fn a_refused_extensions_actions_are_withheld_from_the_plain_row() {
 #[test]
 fn contributed_actions_never_reach_a_reading_even_of_kind_text() {
     let (mut d, exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "",
     );
     let id = d.open_on(SUM, SECOND);
@@ -446,7 +446,7 @@ fn front_ends_that_never_asked_for_the_menu_end_no_open_as_they_close_or_leave()
 #[test]
 fn a_contributed_action_on_the_plain_row_gets_the_text_whole() {
     let (mut d, exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "",
     );
     let long = "é".repeat(2000);
@@ -542,7 +542,7 @@ fn the_history_keeps_only_the_sort_picked_for_the_sorts_on_offer() {
 #[test]
 fn a_run_on_the_plain_row_records_nothing() {
     let (mut d, _exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "[history]\nusage_log = true",
     );
     d.open_on("bonjour", SECOND);
@@ -663,7 +663,7 @@ fn readings_sent_after_done_are_dropped() {
 #[test]
 fn a_contributed_action_on_the_plain_row_uses_the_text_up() {
     let (mut d, _exts) = calculator_desk(
-        vec![text_action("web-search", "search", "Search the web", &["search"])],
+        vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "",
     );
     d.open_on("bonjour", SECOND);

@@ -549,6 +549,38 @@ fn a_readings_id_is_its_sort_and_never_the_text() {
     assert_eq!(ids, ["reading:link", "reading:email", "reading:path"]);
 }
 
+fn action_titles(actions: &[Action]) -> Vec<&str> {
+    actions.iter().map(|action| action.title.as_str()).collect()
+}
+
+#[test]
+fn a_readings_actions_are_titled_in_title_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let cases = [
+        ("example.com", ["Open", "Copy Link"]),
+        ("me@example.com", ["Open", "Copy Address"]),
+        (dir.path().to_str().unwrap(), ["Open", "Copy Path"]),
+    ];
+
+    for (text, titles) in cases {
+        let reading = reading(text, None).unwrap();
+
+        assert_eq!(action_titles(&reading.item.actions), titles, "{text:?}");
+    }
+}
+
+#[test]
+fn the_actions_on_text_are_titled_in_title_case() {
+    let manifest = kotodama_protocol::Manifest::from_toml(include_str!("../manifest.toml")).unwrap();
+    let titles: Vec<&str> = manifest
+        .contributed_actions
+        .iter()
+        .map(|contributed| contributed.action.title.as_str())
+        .collect();
+
+    assert_eq!(titles, ["Search the Web", "Translate", "Define"]);
+}
+
 #[test]
 fn every_readings_sort_is_one_the_menu_knows() {
     let dir = tempfile::tempdir().unwrap();

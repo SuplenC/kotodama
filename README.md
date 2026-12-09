@@ -517,7 +517,7 @@ A port and a path may follow. `foo.bar baz`, `3.14`, `main.rs`, `Cargo.toml`, `l
 
 Highlight text in another window and open the menu, and it reads three sorts of Selected text, each a Reading that opens on Enter and copies on its second Action:
 
-| Highlighted | First row | Enter opens | Copy link, address or path copies |
+| Highlighted | First row | Enter opens | "Copy Link", "Copy Address" or "Copy Path" copies |
 |---|---|---|---|
 | an address, as above, such as `example.com` | Open example.com | `https://example.com` | `https://example.com` |
 | an email address, such as `me@example.com` or `mailto:me@example.com` | Email me@example.com | `mailto:me@example.com` | `me@example.com` |
@@ -527,7 +527,7 @@ A link's row names the host Enter goes to, with its port, after any user part: `
 
 A path is read only when Enter can't run anything: a device, a socket or a pipe gets no Reading, and neither does a `.desktop` file (by its name or its link's target's) or a file with an execute bit, since a desktop's opener may run a launcher or a program rather than show it. A link is read as what it points to, under its own name.
 
-Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it. A path costs a `stat` or two, made apart from everything else it answers, so a hung network mount never holds it up: while one check hangs only the newest path waits for it, and a path checked too late for the menu's first frame shows as a Late Result, or not at all. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: Search the web, with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; Translate; and Define. Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
+Its Manifest's patterns send it only text that is one word of these shapes, so prose never reaches it. A path costs a `stat` or two, made apart from everything else it answers, so a hung network mount never holds it up: while one check hangs only the newest path waits for it, and a path checked too late for the menu's first frame shows as a Late Result, or not at all. On the row for the Selected text, and any other text, it offers three Actions, found by typing `search`, `translate` or `define`: "Search the Web", with the first engine, which Enter runs on that row unless `[selected_text] primary_action` names another; "Translate"; and "Define". Each opens its page in the browser; nothing leaves the machine before you run one. They take the text's first 5,000 characters.
 
 ```toml
 [extensions.web-search]
@@ -536,7 +536,7 @@ Its Manifest's patterns send it only text that is one word of these shapes, so p
 # it is. Each template, here and below, starts with `https://` or `http://`:
 # one that doesn't, or has no `{query}`, is a problem, and is skipped for its
 # default. These are the defaults; an empty list leaves only addresses, and
-# Search the web on text then fails. Search the web on text uses the first.
+# Search the Web on text then fails. Search the Web on text uses the first.
 engines = [
     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },
     { name = "Google", url = "https://www.google.com/search?q={query}" },

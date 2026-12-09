@@ -45,7 +45,7 @@ patterns = [
 [[contributed_actions]]
 kind = "text"
 id = "search"
-title = "Search the web"
+title = "Search the Web"
 keywords = ["search", "web"]
 
 [[contributed_actions]]

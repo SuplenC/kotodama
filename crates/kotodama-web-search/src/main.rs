@@ -6,7 +6,7 @@
 //! does.
 //!
 //! It also reads the Selected text that is an address, an email address or a
-//! path to a folder or a file, and offers Search the web, Translate and Define
+//! path to a folder or a file, and offers Search the Web, Translate and Define
 //! on plain text, such as the menu's row for the Selected text. A path is
 //! looked at on a thread of its own, so a hung mount never holds up the loop.
 //! Nothing leaves the machine before the user runs one, which opens the
@@ -17,7 +17,7 @@
 //! # Searched in this order. `{query}` is the query, percent-encoded, as in a
 //! # Quicklink; each template here and below starts with `https://` or
 //! # `http://`. Unset: DuckDuckGo, Google and Wikipedia. Empty: addresses only,
-//! # and Search the web on text fails. Search the web on text uses the first.
+//! # and Search the Web on text fails. Search the Web on text uses the first.
 //! engines = [
 //!     { name = "DuckDuckGo", url = "https://duckduckgo.com/?q={query}" },
 //!     { name = "YouTube", url = "https://www.youtube.com/results?search_query={query}" },

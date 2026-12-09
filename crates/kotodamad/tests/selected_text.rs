@@ -394,7 +394,7 @@ fn status_names_every_extension_that_gets_the_text_and_those_refused() {
     let reads = manifest("name = \"calculator\"\ncommand = [\"x\"]\n[selected_text]\npatterns = ['\\d']");
     let acts = manifest(
         "name = \"web-search\"\ncommand = [\"x\"]\n\
-         [[contributed_actions]]\nkind = \"text\"\nid = \"search\"\ntitle = \"Search the web\"",
+         [[contributed_actions]]\nkind = \"text\"\nid = \"search\"\ntitle = \"Search the Web\"",
     );
     let refused = manifest("name = \"notes\"\ncommand = [\"x\"]\n[selected_text]\npatterns = ['.']");
     let mut h = Harness::with_config(

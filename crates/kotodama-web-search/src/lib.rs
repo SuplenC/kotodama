@@ -433,21 +433,21 @@ const LINK: Sort = Sort {
     id: "reading:link",
     icon: ICON,
     keywords: ["link", "url"],
-    copy: "Copy link",
+    copy: "Copy Link",
 };
 const EMAIL: Sort = Sort {
     name: "email",
     id: "reading:email",
     icon: "mail-message-new",
     keywords: ["email", "mail"],
-    copy: "Copy address",
+    copy: "Copy Address",
 };
 pub(crate) const PATH: Sort = Sort {
     name: "path",
     id: "reading:path",
     icon: "document-open",
     keywords: ["path", "file"],
-    copy: "Copy path",
+    copy: "Copy Path",
 };
 
 /// What the Selected text is, before any path in it is looked at on disk.
