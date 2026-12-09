@@ -144,16 +144,55 @@ fn percent_escapes_decode() {
     assert_eq!(percent("hello%20world").as_deref(), Some("hello world"));
     assert_eq!(percent("caf%C3%A9").as_deref(), Some("café"));
     assert_eq!(percent("caf%c3%a9").as_deref(), Some("café"));
-    assert_eq!(percent("50%25 off").as_deref(), Some("50% off"));
+    assert_eq!(percent("50%25%20off").as_deref(), Some("50% off"));
+    assert_eq!(percent("  a%2Fb\n").as_deref(), Some("a/b"));
     assert_eq!(percent("a%0D%0Ab%09c").as_deref(), Some("a\r\nb\tc"));
 }
 
 #[test]
-fn what_isnt_an_escape_is_kept() {
-    assert_eq!(percent("100% of %zz%20x").as_deref(), Some("100% of %zz x"));
+fn a_plus_is_kept() {
     assert_eq!(percent("a+b%20c").as_deref(), Some("a+b c"));
-    assert_eq!(percent("%2").as_deref(), None);
-    assert_eq!(percent("%20%").as_deref(), Some(" %"));
+}
+
+#[test]
+fn a_percent_that_starts_no_escape_is_not_percent_encoding() {
+    for text in ["%zz%20x", "%20%", "%2", "100%25%"] {
+        assert_eq!(percent(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn text_with_whitespace_inside_is_not_percent_encoding() {
+    for text in ["50%25 off", "a%20b and more", "a%20b\tc", "a%20b\nc"] {
+        assert_eq!(percent(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn escapes_of_letters_and_digits_alone_are_not_percent_encoding() {
+    for text in ["%41%42", "abc%31", "%7a%30"] {
+        assert_eq!(percent(text), None, "{text:?}");
+    }
+    assert_eq!(percent("%41%2D").as_deref(), Some("A-"));
+}
+
+#[test]
+fn format_strings_are_not_taken_for_percent_encoding() {
+    for text in [
+        // C.
+        r#"printf("%3d\n", n)"#,
+        r#"printf("%-5s|%3d", s, n);"#,
+        r#""%5.2f%%""#,
+        "%s=%3d",
+        "%2d:%02d",
+        // Python.
+        r#""%(name)s is %3d years" % person"#,
+        "'%s=%2f' % (key, value)",
+        r#"datetime.strftime("%Y-%m-%d %H:%M")"#,
+        "%(count)3d",
+    ] {
+        assert_eq!(percent(text), None, "{text}");
+    }
 }
 
 #[test]

@@ -215,6 +215,8 @@ fn no_word_or_sentence_is_sent() {
         "Window10",
         "v2",
         "100% sure",
+        "50%25 off",
+        r#"printf("%3d\n", n)"#,
         "rgb",
         "rgb(a) and more",
     ] {
@@ -235,7 +237,7 @@ fn what_it_reads_the_patterns_send() {
         "aGVsbG8g\nd29ybGQ=",
         "aGVsbG8=",
         "caf%C3%A9",
-        "a%20b and more",
+        "a%20b%2Fc",
     ];
     for text in texts {
         assert!(!kotodama_text_tools::readings(text).is_empty(), "{text:?} reads");
