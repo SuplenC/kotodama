@@ -59,8 +59,8 @@ patterns = [
         (?: \r?\n [A-Za-z0-9+/_-]+ )*
     )
     \s*$''',
-    # Percent-encoded text: one escape is enough.
-    '%[0-9A-Fa-f]{2}',
+    # Percent-encoded text: an escape, and no whitespace inside.
+    '^\s*\S*%[0-9A-Fa-f]{2}\S*\s*$',
 ]
 
 # The transforms and counts of any text, on the menu's row for the Selected

@@ -1,7 +1,8 @@
 //! Text encoded as Base64 or percent-encoded, decoded.
 //!
-//! Each decodes only to text a reader can use, which is what keeps a word,
-//! a number or a format string from reading as encoded text.
+//! Each decodes only to text a reader can use, and only from text an encoder
+//! could have written, which is what keeps a word, a number or a format
+//! string from reading as encoded text.
 //!
 //! Base64 reads when all of these hold:
 //!
@@ -15,6 +16,15 @@
 //!   separator, a zero-width joiner or non-joiner, a tab, a line feed, or a carriage return before
 //!   a line feed; and its letters from at most two scripts, where Han, Hiragana, Katakana, Bopomofo
 //!   and Hangul count as one.
+//!
+//! Percent-encoded text reads when all of these hold:
+//!
+//! - Whitespace around it aside, it has none inside it: an encoder writes a space as `%20`.
+//! - Every `%` starts an escape, `%` and two hex digits, as an encoder writes `%` as `%25`.
+//! - At least one escape decodes to something other than an ASCII letter or digit, which needs no
+//!   escape: a format string's `%3d` alone isn't enough.
+//! - It decodes to UTF-8 that isn't only whitespace, with no control character but a tab, a line
+//!   feed or a carriage return.
 //!
 //! # Owns
 //!
@@ -77,27 +87,30 @@ pub fn base64(text: &str) -> Option<String> {
     plain::is_plain_text(&decoded).then_some(decoded)
 }
 
-/// `text` with each `%` and two hex digits decoded, if it has one and that
-/// is text. A `%` that starts no escape stays as it is, and so does `+`,
-/// which only a form's encoding makes a space.
+/// `text` with each `%` and two hex digits decoded, if it is percent-encoded
+/// and that is text, as the module's doc says. `+` stays as it is, as only a
+/// form's encoding makes it a space.
 pub fn percent(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
+    let bytes = text.trim().as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
-    let mut escapes = 0_usize;
+    let mut needed = false;
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] == b'%'
-            && let Some(byte) = bytes.get(at + 1..at + 3).and_then(hex_byte)
-        {
-            decoded.push(byte);
-            escapes += 1;
-            at += 3;
-        } else {
-            decoded.push(bytes[at]);
-            at += 1;
+        match bytes[at] {
+            b'%' => {
+                let byte = bytes.get(at + 1..at + 3).and_then(hex_byte)?;
+                needed |= !byte.is_ascii_alphanumeric();
+                decoded.push(byte);
+                at += 3;
+            }
+            byte if byte.is_ascii_whitespace() => return None,
+            byte => {
+                decoded.push(byte);
+                at += 1;
+            }
         }
     }
-    if escapes == 0 {
+    if !needed {
         return None;
     }
     let decoded = String::from_utf8(decoded).ok()?;
