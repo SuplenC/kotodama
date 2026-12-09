@@ -40,7 +40,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// Results most used at this time of day, then the Fixed menu, or without
     /// one the apps' entry Items, each thing once.
     pub(super) fn empty_query(&mut self, session: &Session, when: When) -> Vec<Source> {
-        let mut shown = ahead_of(self.selected_text_first(), self.most_used(when));
+        let mut shown = ahead_of(self.selected_text_first(session), self.most_used(when));
         shown.truncate(MAX_RESULTS);
         let identity = |source: Source| self.identity(session, source);
         let menu: Vec<Source> = match &self.empty_query.menu {
@@ -66,11 +66,12 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         shown
     }
 
-    /// The rows the Selected text puts ahead of the Empty query: the first
-    /// Readings in the order they are offered, then the plain row. They go
-    /// ahead of the ranking that stands, which never holds them.
-    fn selected_text_first(&self) -> Vec<Source> {
-        if self.plain.is_none() {
+    /// The rows the Selected text puts ahead of the Empty query of the menu
+    /// it was read for: the first Readings in the order they are offered,
+    /// then the plain row. They go ahead of the ranking that stands, which
+    /// never holds them.
+    fn selected_text_first(&self, session: &Session) -> Vec<Source> {
+        if self.plain.is_none() || !self.selected_rows_in(session) {
             return Vec::new();
         }
         let readings = self.readings.offered().take(ON_EMPTY_QUERY).map(Source::Reading);

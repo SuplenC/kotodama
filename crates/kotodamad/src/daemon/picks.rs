@@ -261,12 +261,16 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         let owner = self.extension_named(&result.extension).ok_or_else(gone)?;
         let session = self.sessions.get(&front_end).ok_or_else(gone)?;
         let mut reading = None;
+        let reads = self.selected_rows_in(session);
         let searched = match self.index.find(owner, &result.id) {
             Some(slot) => self.index.item(slot).map(ItemRef::Resident),
             None => (session.live[owner.0].results.iter().rev())
                 .find(|live| live.item.id == result.id)
                 .map(|live| ItemRef::Borrowed(&live.item))
                 .or_else(|| {
+                    if !reads {
+                        return None;
+                    }
                     let n = self.readings.find(owner, &result.id)?;
                     reading = Some(n);
                     Some(ItemRef::Borrowed(self.readings.get(n)?.1))
@@ -380,6 +384,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         missing: Missing,
     ) -> Result<(), String> {
         let gone = || "that Result is gone".to_owned();
+        if !(self.sessions.get(&front_end)).is_some_and(|session| self.selected_rows_in(session)) {
+            return Err(gone());
+        }
         let plain = self.plain.as_ref().ok_or_else(gone)?;
         let text = self.selected.text().ok_or_else(gone)?;
         if action.extension == OWN && action.id == COPY {

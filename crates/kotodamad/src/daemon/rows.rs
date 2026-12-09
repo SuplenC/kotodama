@@ -81,9 +81,13 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     }
 
     /// Where the row a Front end names comes from in this session: what
-    /// [`source_of`](Self::source_of) finds, or else a Reading of the open.
+    /// [`source_of`](Self::source_of) finds, or else a Reading of the open,
+    /// in the menu it was read for.
     pub(super) fn shown_source(&self, session: &Session, extension: &str, id: &str) -> Option<Source> {
         self.source_of(session, extension, id).or_else(|| {
+            if !self.selected_rows_in(session) {
+                return None;
+            }
             let ext = self.extension_named(extension)?;
             self.readings.find(ext, id).map(Source::Reading)
         })

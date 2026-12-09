@@ -124,6 +124,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         disconnect: Box<dyn FnOnce() + Send>,
     ) {
         let session = Session {
+            id,
             sender,
             disconnect: Some(disconnect),
             hung: Cell::new(false),

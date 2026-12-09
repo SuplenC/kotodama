@@ -73,13 +73,15 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             self.update_problems();
         }
 
-        // The Empty query waits for the Selected text an open reads, so the
-        // menu gets it once, with its rows first.
-        let waits = self.awaits_selected_text();
+        // The Empty query of the menu an open reads the Selected text for
+        // waits for it, so the menu gets it once, with its rows first.
+        let waits = self.awaits_selected_text().then_some(self.selected_menu).flatten();
         let ids: Vec<FrontEndId> = self
             .sessions
             .iter()
-            .filter(|(_, session)| session.update != Update::None && !(waits && session.query.is_empty()))
+            .filter(|&(&id, session)| {
+                session.update != Update::None && !(waits == Some(id) && session.query.is_empty())
+            })
             .map(|(&id, _)| id)
             .collect();
         if !ids.is_empty() {
@@ -558,10 +560,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
     /// `candidates`, as the Daemon's own Results are matched: a Reading by
     /// its title and keywords, the plain row by the keywords of its Actions,
     /// the one whose keyword matches best becoming what Enter runs. In an
-    /// app, none.
+    /// app, or in a menu the text wasn't read for, none.
     fn add_selected_text(&mut self, session: &mut Session, candidates: &mut Vec<Candidate>) {
         session.plain_action = None;
-        if session.reach != Reach::Root {
+        if session.reach != Reach::Root || !self.selected_rows_in(session) {
             return;
         }
         let filter = session.folded.filter();

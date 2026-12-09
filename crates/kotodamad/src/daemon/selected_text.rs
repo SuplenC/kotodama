@@ -50,6 +50,7 @@ use super::ExtensionId;
 use super::FrontEndId;
 use super::Launcher;
 use super::OWN;
+use super::Session;
 use super::Source;
 use super::State;
 use super::Update;
@@ -207,10 +208,16 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
     }
 
-    /// Whether the menus showing the Empty query wait for the Selected text
-    /// before they get it.
+    /// Whether the open waits for the Selected text or its Readings: the
+    /// menu it is for, showing the Empty query, gets them first.
     pub(super) fn awaits_selected_text(&self) -> bool {
         self.selected.reading() || self.readings.waits()
+    }
+
+    /// Whether the rows of the Selected text are `session`'s: the menu the
+    /// text was read for. No other menu shows, finds or runs them.
+    pub(super) fn selected_rows_in(&self, session: &Session) -> bool {
+        self.selected_menu == Some(session.id)
     }
 
     /// Takes the Readings the Extension `id` answered the open
@@ -251,10 +258,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         if added {
             self.order_readings(now);
-            for session in self.sessions.values_mut() {
-                if session.searched && session.reach == Reach::Root {
-                    session.update = session.update.max(Update::Late);
-                }
+            if let Some(session) = self.selected_menu.and_then(|menu| self.sessions.get_mut(&menu))
+                && session.searched
+                && session.reach == Reach::Root
+            {
+                session.update = session.update.max(Update::Late);
             }
         }
     }

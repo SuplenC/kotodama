@@ -826,6 +826,9 @@ enum Update {
 
 /// One Front end's search.
 struct Session {
+    /// The Front end it is, for what belongs to one menu alone, such as the
+    /// rows of the Selected text.
+    id: FrontEndId,
     sender: SyncSender<ToFrontEnd>,
     disconnect: Option<Box<dyn FnOnce() + Send>>,
     /// Left its channel full: it has stopped reading.
