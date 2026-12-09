@@ -26,7 +26,11 @@ The rule covers the text read as the menu opens: **the Daemon and the Extensions
 
 - **It is read only on a plain open that finds a fresh change.** Until then a change of the primary selection is noted by its time alone, and its text is never read.
 - **Nothing keeps it.** Not the History, the Usage log, a cache or a file; the Daemon drops it when the menu hides, and an Extension keeps none of it once it has answered. The History keeps only the sorts of Readings picked (below).
-- **It never reaches a log.** The protocol types that carry it, `ItemKind::Text` and `ToExtension::SelectedText`, print `<redacted>` in its place when debug-formatted.
+- **It never reaches a log.** What carries it prints `<redacted>` in its place when debug-formatted:
+  - `ItemKind::Text` its text, and `ToExtension::SelectedText` its text;
+  - an `Item` of kind `text` its title and subtitle as well, since they show a line of that text;
+  - a `Reading` its `sort` alone, and its whole Item as `<redacted>`: the title is worked out from the text, and the id and subtitle may hold it;
+  - in the Daemon, the event that brings the text, the Readings it holds, and the plain row, none of which prints anything of the text or of a Reading's Item.
 - **It leaves the machine** only when the user runs an Action that needs the network, such as the web search.
 
 **A result the user copies is an ordinary copy.** Enter on a Reading, "Paste result", or Copy on the plain row puts a text on the clipboard because the user asked for it, as any other copy does, and the clipboard history may keep it like any other. That copy is the user's act on a result; the rule above is about the text the Daemon reads without being asked.
@@ -65,7 +69,7 @@ The compositor check so far covers Chrome on Hyprland. Firefox, a terminal, keyb
 - **`FromExtension::Readings { selected_text, readings, done }`** answers it, in as many batches as the Extension likes, the last marked `done` even when it found nothing, so the open waits no longer than it must. Each `Reading` is an ordinary `Item` and its `sort`.
 - **A Reading's `sort`** names what it recognised. The sorts the Bundled extensions use, most specific first, are `READING_SORTS` in the protocol: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date`, `maths`. Another Extension may name its own sort, a lowercase name; it ranks after these. The Daemon rejects a Reading whose sort isn't a name.
 - **Not a Live query.** A Live query is the query, sent per keystroke after its debounce; this is the Selected text, sent once per open and never the query. An Extension may have both. The ids are counted apart from Live queries' and name the open. There is no cancel: once the menu hides or opens again, answers to the old id are dropped.
-- **What an Extension does with a Reading's Actions.** The primary Action copies the result (`Outcome::Copy`, which closes the menu), and the second, "Paste result", pastes it (`Outcome::Paste`). A Reading that opens something has that as its primary instead. The Daemon adds nothing to a Reading's Actions.
+- **What an Extension does with a Reading's Actions.** The primary Action copies the result (`Outcome::Copy`, which closes the menu), and the second, "Paste result", pastes it (`Outcome::Paste`). A Reading that opens something has that as its primary instead. The Daemon adds nothing to a Reading's Actions: **no Contributed action reaches a Reading**, whatever its kind, `text` included, so what was read from the text goes to no Extension but the one that read it.
 
 ## The plain row
 
@@ -118,7 +122,7 @@ The additions go into protocol 1.0, whose layout is pinned again, rather than in
 
 - **An open with no fresh Selected text**: one atomic load and two comparisons, no read, no message.
 - **At rest, with the switch on**: the desktop thread connects to Wayland when the Daemon starts, where without the switch it connects on the first paste. What bounds it: one connection for the Daemon's life, the one the first paste would open anyway (a socket, the registry, the seat's data-control device and the connection's buffers), and at most one held offer, a proxy and its MIME types. It doesn't grow with use: each announcement replaces the offer before it, and only the time is noted. Nothing here is measured.
-- **Per Item**: one byte in postcard for the absent `text`.
+- **Per Item**, for the absent `text`: one byte in postcard, nothing in protobuf, about 6 bytes in msgpack (the key `text` and a nil, as Items are maps) and 12 in JSON (`,"text":null`).
 - **With fresh text**: a read of at most 64 kB, a regular expression per pattern of each signed-up Extension over it, and at most 30 ms before the first frame.
 
 ## Considered options

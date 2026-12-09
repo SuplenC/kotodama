@@ -486,7 +486,7 @@ Answers `selected_text` with the same id: Readings, in as many batches as you li
       {
         "item": {
           "id": "id",
-          "kind": "text",
+          "kind": "calculator.sum",
           "desktop_id": null,
           "path": null,
           "address": null,
@@ -530,7 +530,7 @@ Answers `selected_text` with the same id: Readings, in as many batches as you li
             "org.mozilla.firefox"
           ],
           "yields": true,
-          "text": "+475,237 -331,601"
+          "text": null
         },
         "sort": "maths"
       }

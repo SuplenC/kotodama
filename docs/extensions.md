@@ -28,7 +28,7 @@ An Extension is a directory holding a `manifest.toml` and whatever it runs. The 
 
 The lifecycle:
 
-1. The Daemon reads the Manifest. It refuses one that doesn't parse, whose trigger isn't a valid regular expression, or that is named `kotodama`, and logs why.
+1. The Daemon reads the Manifest. It refuses one that doesn't parse, whose trigger or Selected text pattern isn't a valid regular expression, or that is named `kotodama`, and logs why.
 2. It starts `command` from the Extension's directory, with stdin and stdout as pipes and stderr going to the Daemon's log. A relative program path is resolved against the directory and never looked up on `PATH`. So `command = ["python3", "x.py"]` fails: use a script with a `#!` line, made executable.
 3. Both sides send a hello within 5 seconds, and settle on a Wire format.
 4. The Daemon sends the Extension's config table. The Extension answers with its Items, if it has any, and from then on handles messages as they come.
@@ -112,7 +112,8 @@ Both sides use the fastest format they share, in the order postcard, protobuf, m
 - a message that doesn't decode, such as an Item missing its kind's field, or with no Actions;
 - an Item of another Extension's kind;
 - `request_action_catalog` without `action_catalog = true`;
-- `target_action` for an Action the Manifest doesn't declare with `targeted = true`.
+- `target_action` for an Action the Manifest doesn't declare with `targeted = true`;
+- a Reading whose `sort` isn't a name, or whose Item has another Extension's kind (see [Readings of the Selected text](#readings-of-the-selected-text)).
 
 It also says when it takes a message but drops part of it, and keeps the rest:
 
@@ -239,7 +240,7 @@ Sign up in the Manifest with the patterns of the text you can read, regular expr
 
 ```toml
 [selected_text]
-patterns = ['^\s*[-+]?[\d.,]+(\s*[-+*/]\s*[-+]?[\d.,]+)+\s*$']
+patterns = ['^\s*[-+]?[\d.,]+(\s*[-+*/^]\s*[-+]?[\d.,]+)+\s*$']
 ```
 
 A pattern matches anywhere in the text unless you anchor it. `[selected_text]` needs at least one, and the Daemon refuses a Manifest whose pattern isn't a regular expression. When the menu opens plainly (`kotodama toggle`, or `kotodama open` with no query, View or app) and the user highlighted text in another window within the last 30 seconds, the Daemon reads it and sends it to each Extension with a pattern that matches:
@@ -259,10 +260,11 @@ The text is whole, at most 64 kB, and never only whitespace. Answer with `readin
 ]}}
 ```
 
-- `item` is an ordinary Item. Its title is the result, its subtitle what it was read from, and its `keywords` the words that find it once the user types, such as `sum` or `json`. Its id and title are yours: the History never keeps them.
+- `item` is an ordinary Item of one of your kinds. Its title is the result, its subtitle what it was read from, and its `keywords` the words that find it once the user types, such as `sum` or `json`. Its id and title are yours: the History never keeps them. Give it an id none of your Items has, since an Item of the same id is the one the menu runs. The Daemon takes up to 16 Readings from you per opening and drops the rest.
+- Its Actions are yours alone: no Contributed action reaches a Reading, of any kind, `text` included, so what you read from the text goes to no other Extension.
 - Its primary Action copies the result (`{"copy": {"text": "143636"}}`), which closes the menu, and its second, "Paste result", pastes it (`{"paste": {"text": "143636"}}`), which replaces the highlight where the window allows it. A Reading that opens something, such as a link, opens it on Enter instead.
 - `sort` says what you recognised: `link`, `email`, `path`, `colour`, `json`, `git`, `timestamp`, `date` or `maths`, from most specific to least, which is the order the menu shows Readings in until the user's picks say otherwise; or a lowercase name of your own, shown after those. The Empty query shows the first two Readings in that order, above the row for the text itself; the others show once the user types a word that finds them. The History keeps which sort the user picked for which sorts were on offer, and nothing of the text.
-- Each opening has its own id, and there is no cancel: once the menu hides, Readings for an old id are dropped. Keep nothing of the text once you have answered.
+- Each opening has its own id, and there is no cancel: once the menu hides, Readings for an old id are dropped, as are Readings for an id the Daemon didn't send you. Keep nothing of the text once you have answered.
 
 Below the Readings, the menu shows a row of its own for the text itself, of the shared kind `text`. Offer an Action on it as on any kind, with `kind = "text"` under `[[contributed_actions]]`: translate, define, a transform. You get the text whole in `run_action`'s `item`, and only when the user runs your Action.
 
