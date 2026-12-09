@@ -24,7 +24,11 @@ use serde::Serializer;
 /// `{"id": "k", "kind": "project", "path": "/src/kotodama", ...}`. Decoding rejects
 /// an Item whose kind is missing its field, so an `Item` received from a peer is
 /// always valid.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+///
+/// Its `Debug` prints the title and subtitle of an Item of kind
+/// [`ItemKind::Text`] as `<redacted>`, as it does the text: they show that
+/// text, which may be the Selected text.
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(try_from = "ItemOwned")]
 pub struct Item {
     /// Unique among the Items of one Extension. Sending an Item with an id that
@@ -85,6 +89,32 @@ pub struct Item {
 pub struct ItemRef {
     pub id: String,
     pub kind: ItemKind,
+}
+
+impl fmt::Debug for Item {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = matches!(self.kind, ItemKind::Text { .. });
+        let mut debug = f.debug_struct("Item");
+        debug.field("id", &self.id).field("kind", &self.kind);
+        debug.field("identity", &self.identity);
+        if text {
+            debug
+                .field("title", &format_args!("<redacted>"))
+                .field("subtitle", &format_args!("<redacted>"));
+        } else {
+            debug.field("title", &self.title).field("subtitle", &self.subtitle);
+        }
+        debug
+            .field("icon", &self.icon)
+            .field("names", &self.names)
+            .field("keywords", &self.keywords)
+            .field("actions", &self.actions)
+            .field("hidden", &self.hidden)
+            .field("app_only", &self.app_only)
+            .field("weak_keywords", &self.weak_keywords)
+            .field("yields", &self.yields)
+            .finish()
+    }
 }
 
 impl Item {

@@ -251,7 +251,11 @@ pub struct LiveResult {
 
 /// One Reading of the Selected text: what the Extension recognised in it,
 /// shown as a Result.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Its `Debug` prints the sort alone, and `<redacted>` for the Item: its
+/// title is a result worked out from the Selected text, and its subtitle
+/// and id may hold the text itself.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     /// The Result: its title is the result, such as `143,636`, and its
     /// subtitle what it was read from. Its primary Action copies the result,
@@ -262,6 +266,15 @@ pub struct Reading {
     /// [`READING_SORTS`], or another lowercase name, which ranks after them.
     /// The History keeps which sort the user picks, and never the text.
     pub sort: String,
+}
+
+impl fmt::Debug for Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reading")
+            .field("sort", &self.sort)
+            .field("item", &format_args!("<redacted>"))
+            .finish()
+    }
 }
 
 /// The sorts of [`Reading`] the menu knows, most specific first: of the

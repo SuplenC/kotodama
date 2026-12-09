@@ -431,7 +431,7 @@ fn job_and_status_messages() -> Vec<FromExtension> {
             readings: vec![Reading {
                 item: Item {
                     id: "sum".into(),
-                    kind: ItemKind::Text { text: "1,239".into() },
+                    kind: ItemKind::Namespaced(NamespacedKind::new("calculator.sum").unwrap()),
                     subtitle: Some("1,234 + 5".into()),
                     ..items()[0].clone()
                 },
