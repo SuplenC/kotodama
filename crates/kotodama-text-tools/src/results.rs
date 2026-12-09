@@ -1,11 +1,12 @@
 //! The Results Text Tools offers: the Readings of a Selected text, the
 //! Results for a text typed in its app, and the counts View.
 //!
-//! Each is an Item of the kind `text` whose text is what its Actions work
-//! on, never more than [`MAX_INPUT`]: the JSON or colour code as it was
-//! read, the decoded text, the typed text, or a count. Its Actions name the
-//! form they copy, which is worked out when one runs, so a Result holds no
-//! more than its text and its title.
+//! A Reading or a transform is an Item of the kind `text` whose text is what
+//! its Actions work on, never more than [`MAX_INPUT`]: the JSON or colour
+//! code as it was read, the decoded text, or the typed text. Its Actions
+//! name the form they copy, which is worked out when one runs, so a Result
+//! holds no more than its text and its title. A count is of the kind
+//! [`COUNT_KIND`] and carries its number in its id, not the text it counts.
 //!
 //! JSON reads as its other style, pretty-printed or minified. Minified JSON
 //! whose pretty form would pass [`MAX_OUTPUT`], which only JSON nested deep
@@ -26,10 +27,12 @@ use kotodama_protocol::Fraction;
 use kotodama_protocol::Item;
 use kotodama_protocol::ItemKind;
 use kotodama_protocol::LiveResult;
+use kotodama_protocol::NamespacedKind;
 use kotodama_protocol::Reading;
 use kotodama_protocol::View;
 use kotodama_protocol::ViewContent;
 
+use crate::COUNT_KIND;
 use crate::COUNTS_VIEW;
 use crate::MAX_INPUT;
 use crate::MAX_OUTPUT;
@@ -325,21 +328,29 @@ impl Found {
     }
 }
 
-/// The counts of `text` as Items, their ids after `prefix`: characters,
-/// words and lines, each copying its number.
+/// The counts of `text` as Items of the kind [`COUNT_KIND`]: characters,
+/// words and lines, each copying its number. An id is `prefix`, what is
+/// counted and the number, as `count:words:3`.
 fn count_items(text: &str, prefix: &str) -> [Item; 3] {
     let counts = transform::count(text);
-    let item = |counted: usize, one: &str, many: &'static str| {
-        let found = Found {
-            sort: many,
-            text: counted.to_string(),
-            primary: Form::Text,
-            other: None,
-            title: format!("{counted} {}", if counted == 1 { one } else { many }),
-            subtitle: "Count".to_owned(),
-            keywords: &[],
-        };
-        found.item(prefix)
+    let kind = NamespacedKind::new(COUNT_KIND).expect("`text-tools.count` is a valid kind");
+    let item = |counted: usize, one: &str, many: &str| Item {
+        id: format!("{prefix}:{many}:{counted}"),
+        kind: ItemKind::Namespaced(kind.clone()),
+        identity: None,
+        title: format!("{counted} {}", if counted == 1 { one } else { many }),
+        subtitle: Some("Count".to_owned()),
+        icon: Some(ICON.to_owned()),
+        names: Vec::new(),
+        keywords: Vec::new(),
+        hidden: false,
+        app_only: false,
+        weak_keywords: Vec::new(),
+        yields: false,
+        actions: vec![
+            Action::new(Form::Text.copy_id(), "Copy Result"),
+            Action::new(Form::Text.paste_id(), "Paste Result"),
+        ],
     };
     [
         item(counts.characters, "character", "characters"),

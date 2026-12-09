@@ -1,6 +1,7 @@
 use kotodama_protocol::Clipboard;
 use kotodama_protocol::Item;
 use kotodama_protocol::ItemKind;
+use kotodama_protocol::ItemRef;
 use kotodama_protocol::NamespacedKind;
 use kotodama_protocol::Outcome;
 use kotodama_protocol::Reading;
@@ -20,8 +21,12 @@ fn action_ids(item: &Item) -> Vec<&str> {
     item.actions.iter().map(|action| action.id.as_str()).collect()
 }
 
-fn text(text: &str) -> ItemKind {
-    ItemKind::Text { text: text.into() }
+/// The Selected text's row, `text`, as an Action runs on it.
+fn text(text: &str) -> ItemRef {
+    ItemRef {
+        id: "selected-text".into(),
+        kind: ItemKind::Text { text: text.into() },
+    }
 }
 
 /// What the Action `action` on `on` copies.
@@ -95,7 +100,7 @@ fn json_too_long_to_pretty_print_reads_as_minified() {
         copied("copy-minified", payload(&json.item)).len(),
         text.len() - 14_999 - 2
     );
-    assert_eq!(run("copy-pretty", &json.item.kind), Err(RunError::TooLong));
+    assert_eq!(run("copy-pretty", &json.item.to_ref()), Err(RunError::TooLong));
 }
 
 #[test]
@@ -241,7 +246,11 @@ fn each_action_of_a_reading_runs_on_what_it_carries() {
     for text in [r#"{"a":[1,2]}"#, "#ff8800", "aGVsbG8gd29ybGQ=", "a%20b"] {
         for reading in readings(text) {
             for action in &reading.item.actions {
-                assert!(run(&action.id, &reading.item.kind).is_ok(), "{} on {text}", action.id);
+                assert!(
+                    run(&action.id, &reading.item.to_ref()).is_ok(),
+                    "{} on {text}",
+                    action.id
+                );
             }
         }
     }
@@ -282,7 +291,14 @@ fn count_shows_the_counts_in_a_list_view() {
     assert!(!filters_itself);
     let titles: Vec<&str> = items.iter().map(|item| item.title.as_str()).collect();
     assert_eq!(titles, ["13 characters", "3 words", "2 lines"]);
-    assert_eq!(copied("copy", payload(&items[1])), "3");
+    assert_eq!(
+        run("copy", &items[1].to_ref()),
+        Ok(Ran::Done(Outcome::Copy(Clipboard::Text("3".into()))))
+    );
+    assert_eq!(
+        run("paste", &items[0].to_ref()),
+        Ok(Ran::Done(Outcome::Paste(Clipboard::Text("13".into()))))
+    );
     assert!(items.iter().all(|item| !item.id.contains("one")));
 }
 
@@ -323,7 +339,10 @@ fn one_of_each_is_counted_in_the_singular() {
 
 #[test]
 fn an_action_fails_without_a_word_of_the_text() {
-    let other = ItemKind::Namespaced(NamespacedKind::new("notes.note").unwrap());
+    let other = ItemRef {
+        id: "note".into(),
+        kind: ItemKind::Namespaced(NamespacedKind::new("notes.note").unwrap()),
+    };
     let long = "x".repeat(MAX_INPUT + 1);
     let failures = [
         (run("upper", &other), RunError::NotText),
@@ -356,7 +375,7 @@ fn typed_text_gets_its_transforms_and_counts() {
         assert!(!result.item.id.contains("Hello"), "{}", result.item.id);
         assert!(result.item.id.starts_with("typed:"), "{}", result.item.id);
         for action in &result.item.actions {
-            assert!(run(&action.id, &result.item.kind).is_ok(), "{}", action.id);
+            assert!(run(&action.id, &result.item.to_ref()).is_ok(), "{}", action.id);
         }
     }
     assert_eq!(copied("copy-upper", payload(&results[0].item)), "HELLO WORLD");
@@ -479,7 +498,9 @@ fn the_longest_typed_text_gets_results_bounded_by_its_length() {
 
     assert!(!results.is_empty());
     for result in &results {
-        assert!(payload(&result.item).len() <= MAX_INPUT);
+        if let ItemKind::Text { text } = &result.item.kind {
+            assert!(text.len() <= MAX_INPUT);
+        }
         assert!(result.item.title.chars().count() <= TITLE_CHARS + 1);
     }
     // `ß` and its uppercase `SS` both take two bytes.

@@ -151,6 +151,22 @@ fn count_shows_the_counts_and_keeps_the_menu_open() {
 }
 
 #[test]
+fn a_count_copies_the_number_its_id_carries() {
+    let mut extension = start();
+    let count = ItemRef {
+        id: "count:words:3".into(),
+        kind: ItemKind::Namespaced(NamespacedKind::new("text-tools.count").unwrap()),
+    };
+
+    extension.start_run(9, "copy", count, BTreeMap::new());
+
+    assert_eq!(
+        extension.outcome(9, |_| false),
+        Outcome::Copy(Clipboard::Text("3".into()))
+    );
+}
+
+#[test]
 fn an_action_that_cant_run_fails_without_the_text() {
     let mut extension = start();
 
@@ -275,7 +291,10 @@ fn every_contributed_action_is_on_text_and_runs() {
     for contributed in &manifest.contributed_actions {
         assert_eq!(contributed.to.kind().map(KindName::as_str), Some("text"));
         assert!(!contributed.action.keywords.is_empty(), "{}", contributed.action.id);
-        let on = ItemKind::Text { text: "b\na".into() };
+        let on = ItemRef {
+            id: "selected-text".into(),
+            kind: ItemKind::Text { text: "b\na".into() },
+        };
         assert!(kotodama_text_tools::run(&contributed.action.id, &on).is_ok());
     }
 }

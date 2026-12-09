@@ -1,11 +1,13 @@
 //! The text tools Bundled extension's work: what it reads in a text, the
 //! Results that offer it, and what each Action copies or pastes.
 //!
-//! A Result carries the text its Actions work on as its kind's text, so an
-//! Action gets it back in `run_action` and the Extension keeps nothing between
-//! messages. That text is the JSON, the colour code or the decoded text a
+//! A Result carries what its Actions work on, so an Action gets it back in
+//! `run_action` and the Extension keeps nothing between messages. A Result
+//! of the kind `text` carries the JSON, the colour code or the decoded text a
 //! Reading read, or the text typed in the app; each Action names the form it
-//! copies, such as `copy-pretty` or `copy-hsl`, worked out when it runs.
+//! copies, such as `copy-pretty` or `copy-hsl`, worked out when it runs. A
+//! count is of the Extension's own kind, [`COUNT_KIND`], which no other
+//! Extension's Actions take for text, and carries its number in its id.
 //!
 //! # Owns
 //!
@@ -30,9 +32,11 @@ mod transform;
 
 use kotodama_protocol::Clipboard;
 use kotodama_protocol::ItemKind;
+use kotodama_protocol::ItemRef;
 use kotodama_protocol::Outcome;
 use kotodama_protocol::View;
 
+use crate::form::Form;
 use crate::form::Run;
 pub use crate::results::preview;
 pub use crate::results::readings;
@@ -58,6 +62,10 @@ pub const TITLE_CHARS: usize = 120;
 /// The id of the View the count Action shows.
 pub const COUNTS_VIEW: &str = "counts";
 
+/// The kind of a count, in the counts View and the app: a number, which
+/// carries it in its id after the last `:`.
+pub const COUNT_KIND: &str = "text-tools.count";
+
 /// What running an Action comes to.
 #[derive(Debug, PartialEq)]
 pub enum Ran {
@@ -71,8 +79,8 @@ pub enum Ran {
 /// nothing of the text.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RunError {
-    /// The Item isn't of the kind `text`.
-    #[error("Text Tools works on text only")]
+    /// The Item is neither of the kind `text` nor a count.
+    #[error("Text Tools works on text and its counts only")]
     NotText,
     /// The text is longer than [`MAX_INPUT`], or its result than
     /// [`MAX_OUTPUT`].
@@ -95,19 +103,29 @@ impl RunError {
     }
 }
 
-/// Runs the Action `action` on an Item of the kind `item`: a Result's own
-/// Action, on the text it carries, or a Contributed action, on the text of
-/// the Item it runs on.
+/// Runs the Action `action` on `item`: a Result's own Action, on the text
+/// or the count it carries, or a Contributed action, on the text of the
+/// Item it runs on.
 ///
 /// # Errors
 ///
-/// [`RunError`] when the Item has no text, when the text is too long or
-/// isn't of the form the Action reads, or when no Action has the id.
-pub fn run(action: &str, item: &ItemKind) -> Result<Ran, RunError> {
-    let ItemKind::Text { text } = item else {
-        return Err(RunError::NotText);
-    };
+/// [`RunError`] when the Item is neither text nor a count, when the text is
+/// too long or isn't of the form the Action reads, or when no Action of the
+/// Item has the id.
+pub fn run(action: &str, item: &ItemRef) -> Result<Ran, RunError> {
     let run = Run::parse(action).ok_or_else(|| RunError::no_action(action))?;
+    let text = match &item.kind {
+        ItemKind::Text { text } => text,
+        ItemKind::Namespaced(kind) if kind.as_str() == COUNT_KIND => {
+            let (_, number) = item.id.rsplit_once(':').ok_or(RunError::NotText)?;
+            return match run {
+                Run::Copy(Form::Text) => Ok(Ran::Done(Outcome::Copy(Clipboard::Text(number.to_owned())))),
+                Run::Paste(Form::Text) => Ok(Ran::Done(Outcome::Paste(Clipboard::Text(number.to_owned())))),
+                _ => Err(RunError::no_action(action)),
+            };
+        }
+        _ => return Err(RunError::NotText),
+    };
     if text.len() > MAX_INPUT {
         return Err(RunError::TooLong);
     }

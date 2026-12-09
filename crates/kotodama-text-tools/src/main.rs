@@ -4,7 +4,7 @@
 //! as Contributed actions on `text`; and in its app, gives all of them for
 //! the text typed or pasted after its word. It has no settings.
 //!
-//! It keeps nothing between messages: each Result carries the text its
+//! It keeps nothing between messages: each Result carries what its
 //! Actions work on, and the Selected text is dropped once it is answered.
 //! Nothing it reads is logged, stored or sent anywhere but the Daemon.
 //!
@@ -65,7 +65,7 @@ fn run() -> Result<(), kotodama_protocol::Error> {
                 item,
                 ..
             } => {
-                let outcome = match kotodama_text_tools::run(&action, &item.kind) {
+                let outcome = match kotodama_text_tools::run(&action, &item) {
                     Ok(Ran::Done(outcome)) => outcome,
                     Ok(Ran::Counts(view)) => {
                         // Replacing pushes the View when none is open, and
