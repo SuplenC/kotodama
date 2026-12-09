@@ -903,6 +903,13 @@ fn the_patterns_send_only_text_that_is_a_git_reference_on_its_own() {
         "https://codeberg.org/o/r/pulls/9/../../../evil/r/pulls/2",
         "https://github.com/o/r/issues/5/files",
         "https://github.com/o/r/issues/5#a/../../evil",
+        "https://github.com@evil.example/o/r/issues/1",
+        "https://user@github.com/o/r/issues/1",
+        "https://github.com.evil.example/o/r/issues/1",
+        "https://evil.example/github.com/o/r/issues/1",
+        "https://github.com:443/o/r/issues/1",
+        "https://gitlab.com:443/g/r/-/issues/1",
+        "https://codeberg.org:443/o/r/issues/1",
         "and/or",
         "The quick brown fox",
     ] {

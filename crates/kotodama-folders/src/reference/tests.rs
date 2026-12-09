@@ -233,6 +233,22 @@ fn a_url_that_isnt_an_issue_pull_request_or_commit_of_a_known_forge_is_none() {
 }
 
 #[test]
+fn a_url_is_on_a_forge_only_when_its_host_is_the_forge_itself() {
+    for url in [
+        "https://github.com@evil.example/o/r/issues/1",
+        "https://user@github.com/o/r/issues/1",
+        "https://github.com.evil.example/o/r/issues/1",
+        "https://evil.example/github.com/o/r/issues/1",
+        "https://evil.example/?github.com/o/r/issues/1",
+        "https://github.com:443/o/r/issues/1",
+        "https://gitlab.com:443/g/r/-/issues/1",
+        "https://codeberg.org:443/o/r/issues/1",
+    ] {
+        is_none(url);
+    }
+}
+
+#[test]
 fn a_bare_number_is_read_whatever_projects_are_known() {
     assert!(matches!(read(" #123\n", &[]), Some(Reference::Number(123))));
     assert!(matches!(read("#1", &[]), Some(Reference::Number(1))));
