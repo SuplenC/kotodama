@@ -295,7 +295,11 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     ))
                 }),
         }
-        .ok_or_else(|| format!("`{}` has no Action `{}`", item.title, action.id))?;
+        .ok_or_else(|| match reading {
+            // A Reading's title is worked out from the Selected text.
+            Some(_) => format!("that Reading has no Action `{}`", action.id),
+            None => format!("`{}` has no Action `{}`", item.title, action.id),
+        })?;
 
         // Arguments are typed in the search, after one of the Item's names
         // or its title. A submitted form held them already, and what it left
