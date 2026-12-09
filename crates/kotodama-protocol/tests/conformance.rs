@@ -1312,6 +1312,41 @@ fn a_row_made_from_a_link_reading_prints_its_kinds_name_alone() {
 }
 
 #[test]
+fn a_run_on_a_reading_prints_nothing_of_its_id() {
+    let message = FromFrontEnd::RunAction {
+        result: ResultRef {
+            extension: "calculator".into(),
+            id: "sum-of-475,237".into(),
+            selected_text: true,
+        },
+        shown: 3,
+        action: ActionRef {
+            extension: "calculator".into(),
+            id: "copy".into(),
+        },
+        arguments: BTreeMap::new(),
+    };
+
+    let printed = [format!("{message:?}"), format!("{message:#?}")];
+
+    for printed in printed {
+        assert!(!printed.contains("475,237"), "{printed}");
+        assert!(printed.contains("calculator"), "{printed}");
+    }
+}
+
+#[test]
+fn a_run_on_another_result_prints_its_id() {
+    let result = ResultRef {
+        extension: "apps".into(),
+        id: "firefox".into(),
+        selected_text: false,
+    };
+
+    assert!(format!("{result:?}").contains(r#"id: "firefox""#));
+}
+
+#[test]
 fn an_item_of_kind_text_prints_nothing_of_the_text_it_shows() {
     let item = Item {
         id: "selected-text".into(),
