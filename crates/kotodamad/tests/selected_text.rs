@@ -248,7 +248,7 @@ fn a_source_with_no_text_opens_the_menu_at_once_with_none() {
 }
 
 #[test]
-fn a_highlight_whose_read_runs_out_of_time_holds_back_one_open_only() {
+fn a_read_still_unanswered_at_the_end_of_the_budget_leaves_the_highlight_on_offer() {
     let mut d = desk("");
     d.highlight();
     d.toggle();
@@ -258,12 +258,11 @@ fn a_highlight_whose_read_runs_out_of_time_holds_back_one_open_only() {
 
     d.toggle();
 
-    assert_eq!(d.reads().len(), 1);
-    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    assert_eq!(d.reads().len(), 2);
 }
 
 #[test]
-fn a_highlight_whose_answer_came_too_late_is_not_read_again() {
+fn text_that_came_too_late_leaves_the_highlight_on_offer() {
     let mut d = desk("");
     d.highlight();
     d.toggle();
@@ -276,7 +275,7 @@ fn a_highlight_whose_answer_came_too_late_is_not_read_again() {
 
     d.toggle();
 
-    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.reads().len(), 2);
 }
 
 #[test]
