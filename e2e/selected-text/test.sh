@@ -2,9 +2,10 @@
 # The Selected text: what is highlighted in another window, on the primary
 # selection, is read as the menu opens plainly. The calculator's Reading of a
 # sum is the first row, the plain row for the text follows, and Enter copies
-# the result and closes the menu. A highlight is offered again after an Action
-# ran on it, one older than `fresh_seconds` is offered no more, and Paste
-# Result pastes the result into the window the user came from.
+# the result and closes the menu. With the default config a highlight is
+# offered however old it is, and again after an Action ran on it; with
+# `fresh_seconds` set, one older is offered no more. Paste Result pastes the
+# result into the window the user came from.
 root=$(cd ../.. && pwd)
 target=$(cargo metadata --format-version 1 --no-deps --manifest-path "$root/Cargo.toml" | jq -r .target_directory)
 cargo build --quiet --manifest-path "$root/Cargo.toml" -p kotodamad -p kotodama -p kotodama-calculator \
@@ -20,11 +21,12 @@ mkdir -p "$ext"
 cp "$root/crates/kotodama-calculator/manifest.toml" "$ext/"
 ln -s "$target/debug/kotodama-calculator" "$ext/kotodama-calculator"
 
-# How long a highlight is offered, in seconds. With no `fresh_seconds` it is
-# offered until the next one; set, the test can wait one out.
+# The default config: no `fresh_seconds`, so a highlight is offered until the
+# next one. `fresh` is the limit the test sets later, and waits out.
 fresh=10
+config="$XDG_CONFIG_HOME/kotodama/config.toml"
 mkdir -p "$XDG_CONFIG_HOME/kotodama"
-printf '[selected_text]\nfresh_seconds = %d\n' "$fresh" >"$XDG_CONFIG_HOME/kotodama/config.toml"
+printf '[selected_text]\n' >"$config"
 
 # At debug, the Daemon logs when it starts following the primary selection,
 # from which a highlight counts, and each copy once the compositor has it.
@@ -89,9 +91,30 @@ press() {
     wtype -s 200 "${@:1:$#-1}"
     wait_for_log quickshell.log "${!#}" "$mark"
 }
-# now: the time, in microseconds; the locale may write the point as a comma.
-now() {
-    echo "${EPOCHREALTIME//[.,]/}"
+# limit <seconds>: sets `fresh_seconds` and waits until the Daemon has read
+# it. The config first also holds a setting that isn't one, so `kotodama
+# check` tells when it is read, then holds the limit alone.
+limit() {
+    local toml
+    toml=$(printf '[selected_text]\nfresh_seconds = %d\n' "$1")
+    printf '%s\nnot_a_setting = true\n' "$toml" >"$config"
+    checked "selected_text.not_a_setting"
+    printf '%s\n' "$toml" >"$config"
+    checked ""
+}
+# checked <key>: waits until `kotodama check` lists a problem with the key,
+# or, with none given, lists none.
+checked() {
+    for _ in $(seq 50); do
+        if [ -z "$1" ]; then
+            "$kotodama" check >"$E2E_OUT/check.txt" && return 0
+        elif ! "$kotodama" check >"$E2E_OUT/check.txt" && grep -q "^$1" "$E2E_OUT/check.txt"; then
+            return 0
+        fi
+        sleep 0.2
+    done
+    echo "the Daemon never read the config: $(cat "$E2E_OUT/check.txt")" >&2
+    return 1
 }
 
 sum="+475,237 -331,601"
@@ -108,9 +131,10 @@ offers_nothing() {
     fi
 }
 
-# Highlighted, then read as the menu opens: the Reading is the first row.
-highlighted=$(now)
+# Highlighted, then read as the menu opens however long after: the Reading
+# is the first row.
 put --primary "$sum"
+sleep $((fresh + 1))
 mark=$(log_lines quickshell.log)
 open
 wait_for_log quickshell.log "$offered" "$mark"
@@ -126,17 +150,14 @@ if [ "$clipboard" != 143636 ]; then
     exit 1
 fi
 
-# The same highlight, still fresh, is offered again by the next open.
+# The same highlight is offered again by the next open.
 mark=$(log_lines quickshell.log)
 open
 wait_for_log quickshell.log "$offered" "$mark"
-if [ $(($(now) - highlighted)) -ge $((fresh * 1000000)) ]; then
-    echo "the highlight was older than fresh_seconds: the open tells nothing of a run on it" >&2
-    exit 1
-fi
 close
 
-# A highlight older than fresh_seconds is offered no more.
+# With fresh_seconds set, a highlight older is offered no more.
+limit "$fresh"
 put --primary "$sum"
 sleep $((fresh + 1))
 mark=$(log_lines quickshell.log)
