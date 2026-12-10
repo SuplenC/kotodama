@@ -131,7 +131,7 @@ fn by_default_a_highlight_days_old_is_still_offered() {
     let mut d = desk("");
     d.highlight();
 
-    d.h.advance(Duration::from_secs(40 * 24 * 60 * 60));
+    d.h.advance(Duration::from_hours(40 * 24));
     d.toggle();
 
     assert_eq!(d.reads().len(), 1);

@@ -5,9 +5,9 @@
 //!
 //! The desktop thread notes each change by its time alone, in [`Changes`],
 //! and reads the text only when asked. A plain open (`toggle` that opens,
-//! `open` with nothing asked) loads that time: no change within
-//! `fresh_seconds`, or a change the menu made itself, ends it there; one an
-//! Action already ran on is offered again while it is fresh. Otherwise
+//! `open` with nothing asked) loads that time: no change, one older than
+//! `fresh_seconds` where that is set, or a change the menu made itself, ends
+//! it there; one an Action already ran on is offered again. Otherwise
 //! [`SelectedText::read`] has the desktop read the text, and the open waits
 //! for it at most [`WAIT`].
 //!
@@ -30,7 +30,7 @@
 //! ```toml
 //! [selected_text]
 //! enabled = true                       # the one switch
-//! fresh_seconds = 30                   # how long after a change the text is offered
+//! # fresh_seconds = 30                 # offered only this long after a change; unset, however long
 //! refused = []                         # Extensions that never get it
 //! primary_action = "web-search/search" # what Enter runs on the plain row
 //! ```
@@ -62,13 +62,6 @@ use kotodama_protocol::Value;
 
 use crate::problem::Report;
 
-/// How long after a change of the primary selection its text is offered,
-/// unless `[selected_text] fresh_seconds` says otherwise: time to highlight
-/// something and reach for the menu's key, and short enough that what was
-/// highlighted long ago doesn't come back.
-pub const DEFAULT_FRESH: Duration = Duration::from_secs(30);
-/// The longest `fresh_seconds`: an hour.
-const MAX_FRESH_SECS: i64 = 60 * 60;
 /// What Enter runs on the plain row unless `[selected_text] primary_action`
 /// says otherwise: a web search for the text.
 pub const DEFAULT_PRIMARY_ACTION: (&str, &str) = ("web-search", "search");
@@ -86,8 +79,9 @@ pub const WAIT: Duration = Duration::from_millis(30);
 pub struct Settings {
     /// The one switch.
     pub enabled: bool,
-    /// How long after a change the text is offered.
-    pub fresh: Duration,
+    /// How long after a change the text is offered; `None`, the default,
+    /// however long ago it changed.
+    pub fresh: Option<Duration>,
     /// The Extensions that never get it, by name, as the config lists them.
     pub refused: Vec<String>,
     /// What Enter runs on the plain row.
@@ -98,7 +92,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             enabled: true,
-            fresh: DEFAULT_FRESH,
+            fresh: None,
             refused: Vec::new(),
             primary_action: ActionRef {
                 extension: DEFAULT_PRIMARY_ACTION.0.to_owned(),
@@ -131,11 +125,14 @@ impl Settings {
                     _ => Err("should be true or false"),
                 },
                 "fresh_seconds" => match value {
-                    Value::Integer(secs) if (1..=MAX_FRESH_SECS).contains(secs) => {
-                        settings.fresh = Duration::from_secs(secs.unsigned_abs());
+                    Value::Integer(secs) if *secs >= 1 => {
+                        settings.fresh = Some(Duration::from_secs(secs.unsigned_abs()));
                         Ok(())
                     }
-                    _ => Err("should be a number of seconds from 1 to 3600"),
+                    _ => Err(
+                        "should be a whole number of seconds from 1; leave it out to offer the text however \
+                              long ago it was highlighted",
+                    ),
                 },
                 "refused" => names(value)
                     .map(|refused| settings.refused = refused)
@@ -301,12 +298,19 @@ impl SelectedText {
         &self.changes
     }
 
-    /// The change a plain open at `now` reads, if any: noted within `fresh`,
-    /// not highlighted in a menu, and not noted since one of the menus
-    /// showing at `now` was shown (`showing`, when each was).
-    pub fn fresh(&self, now: Instant, fresh: Duration, showing: impl IntoIterator<Item = Instant>) -> Option<Instant> {
+    /// The change a plain open at `now` reads, if any: noted within `fresh`
+    /// (with `None`, however long ago), not highlighted in a menu, and not
+    /// noted since one of the menus showing at `now` was shown (`showing`,
+    /// when each was).
+    pub fn fresh(
+        &self,
+        now: Instant,
+        fresh: Option<Duration>,
+        showing: impl IntoIterator<Item = Instant>,
+    ) -> Option<Instant> {
         let change = self.changes.last()?;
-        if now.saturating_duration_since(change) > fresh || self.menus_own.is_some_and(|own| change <= own) {
+        let stale = fresh.is_some_and(|fresh| now.saturating_duration_since(change) > fresh);
+        if stale || self.menus_own.is_some_and(|own| change <= own) {
             return None;
         }
         showing.into_iter().all(|shown| change < shown).then_some(change)

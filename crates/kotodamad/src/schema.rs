@@ -261,8 +261,9 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "selected_text.fresh_seconds",
-        Some("30"),
-        "How long after it is highlighted the text is offered: 1 to 3600.",
+        None,
+        "How long after it is highlighted the text is offered, in whole seconds from 1. Unset, it is \
+         offered however long ago it was highlighted, until something else is highlighted.",
     ),
     key(
         "selected_text.refused",
