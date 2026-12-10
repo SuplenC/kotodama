@@ -305,7 +305,7 @@ mod primary_selection {
         assert_eq!(desk.changes.last(), None);
 
         desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES]));
-        desk.compositor.wait_for_destroyed(1);
+        desk.wait_for_change();
         assert_eq!(desk.read(2).0.map(|text| text.len()), Some(MAX_BYTES));
     }
 
