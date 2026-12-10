@@ -223,6 +223,37 @@ fn a_source_with_no_text_opens_the_menu_at_once_with_none() {
 }
 
 #[test]
+fn a_highlight_that_reads_as_nothing_opens_the_menu_at_once_on_every_open() {
+    let mut d = desk("");
+    d.highlight();
+    d.h.advance(Duration::from_hours(5));
+
+    for open in 1..=2 {
+        d.toggle();
+        let (id, _) = *d.reads().last().expect("the open reads the Selected text");
+        d.answer(id, None);
+
+        assert_eq!(d.reads().len(), open);
+        assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+        assert_eq!(d.h.daemon.selected_text(), None);
+        d.show_and_hide();
+    }
+}
+
+#[test]
+fn a_primary_selection_its_owner_cleared_or_took_away_offers_nothing() {
+    let mut d = desk("");
+    d.highlight();
+    d.h.advance(SECOND);
+
+    d.changes().expect("the desktop watches the primary selection").forget();
+    d.toggle();
+
+    assert_eq!(d.reads(), []);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+}
+
+#[test]
 fn a_change_noted_while_the_menu_shows_is_the_menus_own() {
     let mut d = desk("");
     d.menu_says(FromFrontEnd::Shown);
