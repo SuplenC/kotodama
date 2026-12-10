@@ -220,16 +220,17 @@ mod primary_selection {
     }
 
     #[test]
-    fn a_source_slower_than_the_deadline_loses_its_turn() {
+    fn a_source_slower_than_the_deadline_loses_its_turn_and_its_change_stays_noted() {
         let mut desk = watching(None);
         desk.compositor
             .set_primary(Source::new(TEXT, "slow").after(Duration::from_secs(2)));
-        desk.wait_for_change();
+        let noted = desk.wait_for_change();
 
         let (text, took) = desk.read(1);
 
         assert_eq!(text, None);
         assert!(took < Duration::from_secs(1), "the read took {took:?}");
+        assert_eq!(desk.changes.last(), Some(noted));
     }
 
     #[test]
@@ -239,6 +240,7 @@ mod primary_selection {
             .set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES + 1]));
         desk.wait_for_change();
         assert_eq!(desk.read(1).0, None);
+        assert_eq!(desk.changes.last(), None);
 
         desk.compositor.set_primary(Source::new(TEXT, vec![b'a'; MAX_BYTES]));
         desk.compositor.wait_for_destroyed(1);
@@ -254,7 +256,23 @@ mod primary_selection {
             desk.wait_for_change();
 
             assert_eq!(desk.read(n as u64).0, None);
+            assert_eq!(desk.changes.last(), None);
         }
+    }
+
+    #[test]
+    fn an_offer_read_as_no_text_is_forgotten_and_never_asked_again() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, b""));
+        desk.wait_for_change();
+        desk.read(1);
+
+        let (text, took) = desk.read(2);
+
+        assert_eq!(text, None);
+        assert!(took < WAIT, "the read took {took:?}");
+        assert_eq!(desk.changes.last(), None);
+        assert_eq!(desk.compositor.receives().len(), 1);
     }
 
     #[test]
