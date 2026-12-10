@@ -660,10 +660,17 @@ mod linux {
             };
             queue.roundtrip(&mut state).map_err(|err| err.to_string())?;
             // What stood at the bind is held (`Primary::announced`). The
-            // line tells when following starts, and nothing of the text.
+            // line tells when following starts, and nothing of the text. A
+            // connection that can't follow the primary selection holds
+            // nothing, so a change noted before it is let go, or every open
+            // would ask for it.
+            let follows = data.as_ref().is_ok_and(DataControl::follows_primary);
+            if !follows {
+                state.primary.forget();
+            }
             if state.primary.changes.is_some()
                 && let Ok(data) = &data
-                && data.follows_primary()
+                && follows
             {
                 log::debug!("following the primary selection through {}", data.protocol());
             }
@@ -786,6 +793,9 @@ mod linux {
         /// case it is let go ([`Primary::forget`]).
         fn read(&mut self, deadline: Instant) -> (Option<Text>, bool) {
             let Some((offer, mime)) = self.state.primary.held.as_ref() else {
+                // A change noted with nothing held is never read: let it go,
+                // so the next open doesn't ask.
+                self.state.primary.forget();
                 return (None, false);
             };
             if deadline <= Instant::now() {
@@ -877,10 +887,10 @@ mod linux {
         }
 
         /// The offer held was read in full, or past [`MAX_BYTES`], and holds
-        /// no Selected text. An offer's data never changes, so it is let go
-        /// and its change forgotten: later opens read nothing until the next
-        /// change. Changes are noted on this thread too, so the change
-        /// forgotten is the offer's own.
+        /// no Selected text, or nothing is held to read. An offer's data
+        /// never changes, so it is let go and its change forgotten: later
+        /// opens read nothing until the next change. Changes are noted on
+        /// this thread too, so the change forgotten is the offer's own.
         fn forget(&mut self) {
             self.held = None;
             if let Some(changes) = &self.changes {
