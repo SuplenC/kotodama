@@ -144,10 +144,10 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         }
         let fresh = self.selected_settings.fresh;
         let showing = self.sessions.values().filter_map(|session| session.shown_at);
-        if self.selected.fresh(now, fresh, showing).is_none() {
+        let Some(change) = self.selected.fresh(now, fresh, showing) else {
             return;
-        }
-        let (id, deadline) = self.selected.read(now);
+        };
+        let (id, deadline) = self.selected.read(change, now);
         self.forget_selected_rows();
         self.selected_menu = self.menu(from);
         self.readings.start(id, deadline);

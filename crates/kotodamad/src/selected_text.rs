@@ -6,15 +6,17 @@
 //! The desktop thread notes each change by its time alone, in [`Changes`],
 //! and reads the text only when asked. A plain open (`toggle` that opens,
 //! `open` with nothing asked) loads that time: no change, one older than
-//! `fresh_seconds` where that is set, or a change the menu made itself, ends
-//! it there; one an Action already ran on is offered again. Otherwise
+//! `fresh_seconds` where that is set, a change the menu made itself, or one
+//! whose read ran out of time ends it there. Otherwise
 //! [`SelectedText::read`] has the desktop read the text, and the open waits
-//! for it at most [`WAIT`].
+//! for it at most [`WAIT`]. A change is read on every plain open that finds
+//! it, until the next one, whatever ran on its rows.
 //!
 //! ```text
 //!   plain open ──fresh──▶ Reading ──text──▶ Held ──open over──▶ none
 //!                            │
-//!                            └──deadline, no text──▶ none (the open goes on)
+//!                            └──deadline──▶ none (the open goes on; the change
+//!                                                 is never read again)
 //! ```
 //!
 //! The open is over once the menu it was read for hides, closes or goes
@@ -255,10 +257,11 @@ impl fmt::Debug for Text {
 #[derive(Debug)]
 enum Open {
     None,
-    /// The desktop reads the text, and the open waits for it until
-    /// `deadline`.
+    /// The desktop reads the change noted at `change`, and the open waits
+    /// for it until `deadline`.
     Reading {
         id: u64,
+        change: Instant,
         deadline: Instant,
     },
     /// Read, for this open.
@@ -272,9 +275,11 @@ enum Open {
 #[derive(Debug)]
 pub struct SelectedText {
     changes: Arc<Changes>,
-    /// The latest change highlighted in one of the menus. A change at or
-    /// before it is the menus' own and never offered.
-    menus_own: Option<Instant>,
+    /// The latest change that is never offered: one highlighted in one of
+    /// the menus, which is the menus' own, or one whose read ran out of
+    /// time, so that a source that never answers holds back one open, not
+    /// every one. A change at or before it is never offered.
+    never_offered: Option<Instant>,
     open: Open,
     /// Names each read, so an answer to an earlier one is dropped.
     next_id: u64,
@@ -286,7 +291,7 @@ impl SelectedText {
     pub fn new(changes: Arc<Changes>) -> Self {
         SelectedText {
             changes,
-            menus_own: None,
+            never_offered: None,
             open: Open::None,
             next_id: 1,
         }
@@ -310,20 +315,20 @@ impl SelectedText {
     ) -> Option<Instant> {
         let change = self.changes.last()?;
         let stale = fresh.is_some_and(|fresh| now.saturating_duration_since(change) > fresh);
-        if stale || self.menus_own.is_some_and(|own| change <= own) {
+        if stale || self.never_offered.is_some_and(|never| change <= never) {
             return None;
         }
         showing.into_iter().all(|shown| change < shown).then_some(change)
     }
 
-    /// Starts reading the text at `now`, in place of any text read before:
+    /// Starts reading `change` at `now`, in place of any text read before:
     /// the read's id, for the desktop's answer, and when the open stops
     /// waiting for it.
-    pub fn read(&mut self, now: Instant) -> (u64, Instant) {
+    pub fn read(&mut self, change: Instant, now: Instant) -> (u64, Instant) {
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + WAIT;
-        self.open = Open::Reading { id, deadline };
+        self.open = Open::Reading { id, change, deadline };
         (id, deadline)
     }
 
@@ -345,30 +350,46 @@ impl SelectedText {
     /// The desktop's answer to the read `id`, arriving at `now`: the text,
     /// or `None` when there was none. Returns whether it ended the read the
     /// open waits for. An answer to another read is dropped; one at or past
-    /// the deadline ends the read without its text, as the deadline would
-    /// have had the Daemon woken for it first.
+    /// the deadline ends the read without its text, and its change is never
+    /// offered, as the deadline would have had the Daemon woken for it
+    /// first.
     pub fn arrived(&mut self, id: u64, text: Option<Text>, now: Instant) -> bool {
-        let Open::Reading { id: awaited, deadline } = self.open else {
+        let Open::Reading {
+            id: awaited,
+            change,
+            deadline,
+        } = self.open
+        else {
             return false;
         };
         if id != awaited {
             return false;
         }
+        if now >= deadline {
+            self.open = Open::None;
+            self.never_offer(change);
+            return true;
+        }
         self.open = match text {
-            Some(text) if now < deadline => Open::Held { text },
-            _ => Open::None,
+            Some(text) => Open::Held { text },
+            None => Open::None,
         };
         true
     }
 
     /// Gives up a read whose deadline is past at `now`: the source was too
-    /// slow, and the open goes on without the text. Returns whether it did.
+    /// slow, and the open goes on without the text. Its change is never
+    /// offered. Returns whether it did.
     pub fn expire(&mut self, now: Instant) -> bool {
-        if self.deadline().is_some_and(|deadline| deadline <= now) {
-            self.open = Open::None;
-            return true;
+        let Open::Reading { change, deadline, .. } = self.open else {
+            return false;
+        };
+        if deadline > now {
+            return false;
         }
-        false
+        self.open = Open::None;
+        self.never_offer(change);
+        true
     }
 
     /// A menu hid that showed since `shown`: a change noted since was
@@ -377,8 +398,12 @@ impl SelectedText {
         if let Some(change) = self.changes.last()
             && change >= shown
         {
-            self.menus_own = Some(self.menus_own.map_or(change, |own| own.max(change)));
+            self.never_offer(change);
         }
+    }
+
+    fn never_offer(&mut self, change: Instant) {
+        self.never_offered = Some(self.never_offered.map_or(change, |never| never.max(change)));
     }
 
     /// The open the text was read for is over: its menu hid, closed or went

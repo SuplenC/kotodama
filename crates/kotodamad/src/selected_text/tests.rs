@@ -149,7 +149,7 @@ fn a_read_waits_thirty_ms_for_the_text() {
     let (changes, mut selected) = state(start);
     changes.note(start);
 
-    let (_, deadline) = selected.read(start + SECOND);
+    let (_, deadline) = selected.read(start, start + SECOND);
 
     assert_eq!(WAIT, Duration::from_millis(30));
     assert_eq!(deadline, start + SECOND + WAIT);
@@ -163,7 +163,7 @@ fn the_text_read_is_the_text_for_this_open() {
     let (changes, mut selected) = state(start);
     changes.note(start);
 
-    let (id, _) = selected.read(start + SECOND);
+    let (id, _) = selected.read(start, start + SECOND);
     assert!(selected.arrived(id, Text::read(b"2 + 2".to_vec()), start));
 
     assert!(!selected.reading());
@@ -176,7 +176,7 @@ fn an_answer_to_another_read_or_after_the_deadline_is_dropped() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     changes.note(start);
-    let (first, deadline) = selected.read(start + SECOND);
+    let (first, deadline) = selected.read(start, start + SECOND);
 
     assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec()), start));
     assert!(selected.reading());
@@ -192,7 +192,7 @@ fn an_answer_at_the_deadline_ends_the_read_without_its_text_before_it_expires() 
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     changes.note(start);
-    let (id, deadline) = selected.read(start + SECOND);
+    let (id, deadline) = selected.read(start, start + SECOND);
 
     let ended = selected.arrived(id, Text::read(b"late".to_vec()), deadline);
 
@@ -207,7 +207,7 @@ fn no_text_from_the_source_is_no_selected_text() {
     let (changes, mut selected) = state(start);
     changes.note(start);
 
-    let (id, _) = selected.read(start + SECOND);
+    let (id, _) = selected.read(start, start + SECOND);
 
     assert!(selected.arrived(id, None, start));
     assert_eq!(selected.text(), None);
@@ -219,7 +219,7 @@ fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
     let (changes, mut selected) = state(start);
     let at = start + SECOND;
     changes.note(at);
-    let (id, _) = selected.read(at + SECOND);
+    let (id, _) = selected.read(at, at + SECOND);
     selected.arrived(id, Text::read(b"hello".to_vec()), start);
 
     selected.hidden(at + 2 * SECOND);
@@ -236,7 +236,7 @@ fn a_read_under_way_ends_with_its_open_and_its_answer_is_dropped() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     changes.note(start);
-    let (id, _) = selected.read(start + SECOND);
+    let (id, _) = selected.read(start, start + SECOND);
 
     assert!(selected.over());
 
@@ -246,11 +246,39 @@ fn a_read_under_way_ends_with_its_open_and_its_answer_is_dropped() {
 }
 
 #[test]
+fn a_change_whose_read_ran_out_of_time_is_never_offered_and_the_next_one_is() {
+    let start = Instant::now();
+    let (changes, mut selected) = state(start);
+    let at = start + SECOND;
+    changes.note(at);
+    let (_, deadline) = selected.read(at, at);
+
+    assert!(selected.expire(deadline));
+
+    assert_eq!(selected.fresh(deadline, None, []), None);
+    changes.note(deadline + SECOND);
+    assert_eq!(selected.fresh(deadline + SECOND, None, []), Some(deadline + SECOND));
+}
+
+#[test]
+fn a_change_read_for_an_open_that_ended_first_stays_on_offer() {
+    let start = Instant::now();
+    let (changes, mut selected) = state(start);
+    let at = start + SECOND;
+    changes.note(at);
+    selected.read(at, at);
+
+    selected.over();
+
+    assert_eq!(selected.fresh(at + SECOND, None, []), Some(at));
+}
+
+#[test]
 fn turning_it_off_forgets_the_text_and_the_read() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     changes.note(start);
-    let (id, _) = selected.read(start + SECOND);
+    let (id, _) = selected.read(start, start + SECOND);
 
     selected.off();
 
