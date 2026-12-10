@@ -20,8 +20,8 @@ mkdir -p "$ext"
 cp "$root/crates/kotodama-calculator/manifest.toml" "$ext/"
 ln -s "$target/debug/kotodama-calculator" "$ext/kotodama-calculator"
 
-# How long a highlight is offered, in seconds: shorter than the default, so
-# the test can wait one out.
+# How long a highlight is offered, in seconds. With no `fresh_seconds` it is
+# offered until the next one; set, the test can wait one out.
 fresh=10
 mkdir -p "$XDG_CONFIG_HOME/kotodama"
 printf '[selected_text]\nfresh_seconds = %d\n' "$fresh" >"$XDG_CONFIG_HOME/kotodama/config.toml"
