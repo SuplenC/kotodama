@@ -1,6 +1,6 @@
 # 43. The Selected text is read as the menu opens, and Extensions that sign up answer with Readings
 
-Status: accepted (2026-12-09). Amends ADR 0005.
+Status: accepted (2026-12-09). Amends ADR 0005; amended by ADR 0044 (the Selected text is offered on every plain open while it is fresh, after an Action ran on it too).
 
 Highlighting text in a window and opening the menu should offer what can be done with that text: a sum, a link to open, a search, a transform. The text is the Wayland primary selection, the **Selected text**; what an Extension recognises in it is a **Reading**. The Daemon reads the text, Extensions sign up for it in their Manifest with patterns and answer with ordinary Results, and the plain text has a shared Item kind. This ADR sets the behaviour, the privacy rules and how the code does both.
 
