@@ -223,34 +223,49 @@ fn a_source_with_no_text_opens_the_menu_at_once_with_none() {
 }
 
 #[test]
-fn a_highlight_that_reads_as_nothing_opens_the_menu_at_once_on_every_open() {
+fn a_highlight_whose_read_runs_out_of_time_holds_back_one_open_only() {
     let mut d = desk("");
     d.highlight();
-    d.h.advance(Duration::from_hours(5));
+    d.toggle();
+    d.h.advance(BUDGET);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    d.show_and_hide();
 
-    for open in 1..=2 {
-        d.toggle();
-        let (id, _) = *d.reads().last().expect("the open reads the Selected text");
-        d.answer(id, None);
+    d.toggle();
 
-        assert_eq!(d.reads().len(), open);
-        assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
-        assert_eq!(d.h.daemon.selected_text(), None);
-        d.show_and_hide();
-    }
+    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
 }
 
 #[test]
-fn a_primary_selection_its_owner_cleared_or_took_away_offers_nothing() {
+fn a_highlight_whose_answer_came_too_late_is_not_read_again() {
     let mut d = desk("");
     d.highlight();
-    d.h.advance(SECOND);
+    d.toggle();
+    let [(id, deadline)] = d.reads()[..] else {
+        panic!("one read: {:?}", d.reads());
+    };
+    d.h.now = deadline;
+    d.answer(id, Some("too late"));
+    d.show_and_hide();
 
-    d.changes().expect("the desktop watches the primary selection").forget();
     d.toggle();
 
-    assert_eq!(d.reads(), []);
-    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn after_a_read_ran_out_of_time_the_next_highlight_is_offered() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    d.h.advance(BUDGET);
+    d.show_and_hide();
+
+    d.open_on("hello", SECOND);
+
+    assert_eq!(d.reads().len(), 2);
+    assert_eq!(d.h.daemon.selected_text(), Some("hello"));
 }
 
 #[test]
