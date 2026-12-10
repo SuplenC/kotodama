@@ -178,11 +178,11 @@ fn action(value: &Value) -> Option<ActionRef> {
 /// When the primary selection last changed into something that may be
 /// Selected text, as the desktop thread notes it and the Daemon reads it:
 /// nanoseconds on the Daemon's monotonic clock, from `epoch`, exact so a
-/// change just after a menu showed is never taken for one before it; 0 for
-/// nothing usable, and [`STANDING`] for a selection that stood when the
-/// desktop began to follow it, whose time is unknown. One atomic, so the
-/// desktop thread never wakes the Daemon for a change, and an open learns of
-/// one with a single load.
+/// change just after a menu showed is never taken for one before it, with
+/// [`AGE_UNKNOWN`] set for a selection found standing as the desktop began
+/// to follow it; 0 for nothing usable. One atomic, so the desktop thread
+/// never wakes the Daemon for a change, and an open learns of one with a
+/// single load.
 #[derive(Debug)]
 pub struct Changes {
     epoch: Instant,
@@ -202,25 +202,16 @@ impl Changes {
     /// The primary selection changed into something that may be text, at
     /// `at`.
     pub fn note(&self, at: Instant) {
-        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(STANDING - 1);
-        // 0 stands for nothing: a change at the very start is noted a
-        // nanosecond late.
-        self.at.store(ns.max(1), Ordering::Relaxed);
+        self.at.store(self.nanos(at), Ordering::Relaxed);
     }
 
-    /// The primary selection stood, as something that may be text, when the
-    /// desktop began to follow it, and nothing was noted before: it changed
-    /// at some time before it was followed. It reads back as `epoch`, which
-    /// no change [`Changes::note`] notes does.
-    pub fn note_standing(&self) {
-        self.at.store(STANDING, Ordering::Relaxed);
-    }
-
-    /// Whether `change`, as [`Changes::last`] gave it, is a selection that
-    /// stood when it began to be followed, of an age nobody knows.
-    #[must_use]
-    pub fn age_unknown(&self, change: Instant) -> bool {
-        change == self.epoch
+    /// The desktop began to follow the primary selection at `at`, and found
+    /// something that may be text standing, with nothing noted before: it
+    /// changed at some time before `at`, nobody knows when. It is noted at
+    /// `at`, so it is the menus' own when a menu showed before then, and
+    /// marked of unknown age.
+    pub fn note_standing(&self, at: Instant) {
+        self.at.store(self.nanos(at) | AGE_UNKNOWN, Ordering::Relaxed);
     }
 
     /// The primary selection holds nothing that can be Selected text.
@@ -231,17 +222,33 @@ impl Changes {
     /// When it last changed into something that may be text.
     #[must_use]
     pub fn last(&self) -> Option<Instant> {
+        self.noted().map(|(at, _)| at)
+    }
+
+    /// When it last changed into something that may be text, and whether
+    /// that is only when it was found standing, its age unknown.
+    #[must_use]
+    pub fn noted(&self) -> Option<(Instant, bool)> {
         match self.at.load(Ordering::Relaxed) {
             0 => None,
-            STANDING => Some(self.epoch),
-            ns => Some(self.epoch + Duration::from_nanos(ns)),
+            noted => Some((
+                self.epoch + Duration::from_nanos(noted & !AGE_UNKNOWN),
+                noted & AGE_UNKNOWN != 0,
+            )),
         }
+    }
+
+    /// `at` as noted: never 0, which stands for nothing, so a change at the
+    /// very start is noted a nanosecond late, and never reaching
+    /// [`AGE_UNKNOWN`], 292 years on.
+    fn nanos(&self, at: Instant) -> u64 {
+        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(u64::MAX);
+        ns.clamp(1, AGE_UNKNOWN - 1)
     }
 }
 
-/// What [`Changes`] holds for a selection that stood when it began to be
-/// followed: no real change is noted 584 years after the Daemon starts.
-const STANDING: u64 = u64::MAX;
+/// The bit of [`Changes`] set for a selection found standing.
+const AGE_UNKNOWN: u64 = 1 << 63;
 
 /// The Selected text as read: never empty or only whitespace, at most
 /// [`MAX_BYTES`]. Its `Debug` prints `<redacted>`, and it has no
@@ -340,9 +347,8 @@ impl SelectedText {
         fresh: Option<Duration>,
         showing: impl IntoIterator<Item = Instant>,
     ) -> Option<Instant> {
-        let change = self.changes.last()?;
-        let stale = fresh
-            .is_some_and(|fresh| self.changes.age_unknown(change) || now.saturating_duration_since(change) > fresh);
+        let (change, age_unknown) = self.changes.noted()?;
+        let stale = fresh.is_some_and(|fresh| age_unknown || now.saturating_duration_since(change) > fresh);
         if stale || self.never_offered.is_some_and(|never| change <= never) {
             return None;
         }

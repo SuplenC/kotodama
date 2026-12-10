@@ -27,8 +27,8 @@
 //! before it destroyed. What stands when data-control is bound, which the
 //! compositor announces to every client that binds, is held too: after the
 //! compositor came back it keeps the time noted before, and with nothing
-//! noted before its time is unknown, so the Daemon offers it only with no
-//! `fresh_seconds`. An offer that a password manager marked, or that has no
+//! noted before it is noted at the bind, its age unknown, so the Daemon
+//! offers it only with no `fresh_seconds`. An offer that a password manager marked, or that has no
 //! text, is noted as nothing. The text is read only when the Daemon asks, as a
 //! plain open finds a fresh change: through a pipe, until the source closes
 //! it, has written over `selected_text::MAX_BYTES`, or the deadline passes.
@@ -854,8 +854,8 @@ mod linux {
         /// of what stands at the bind: after the compositor came back, a
         /// selection still standing keeps the time noted before the
         /// connection was lost, as the same highlight most likely stands;
-        /// with nothing noted before, its time is unknown
-        /// ([`Changes::note_standing`]).
+        /// with nothing noted before, it is noted at the bind, its age
+        /// unknown ([`Changes::note_standing`]).
         fn announced(&mut self, offer: Option<PrimaryOffer>, mimes: &[String], now: Instant) {
             self.held = None;
             let standing = !std::mem::replace(&mut self.bound, true);
@@ -869,7 +869,7 @@ mod linux {
                     if !standing {
                         changes.note(now);
                     } else if changes.last().is_none() {
-                        changes.note_standing();
+                        changes.note_standing(now);
                     }
                 }
                 _ => changes.forget(),

@@ -116,16 +116,20 @@ fn with_no_limit_a_change_of_any_age_is_fresh() {
 }
 
 #[test]
-fn a_selection_of_unknown_age_is_offered_only_with_no_limit_and_never_as_the_menus_own() {
+fn a_selection_found_standing_is_noted_when_found_and_offered_only_with_no_limit() {
     let start = Instant::now();
     let (changes, selected) = state(start);
+    let found = start + SECOND;
 
-    changes.note_standing();
+    changes.note_standing(found);
 
-    assert_eq!(selected.fresh(start + SECOND, None, [start + SECOND]), Some(start));
-    assert_eq!(selected.fresh(start, THIRTY, []), None);
-    changes.note(start);
-    assert_eq!(selected.fresh(start, THIRTY, []), Some(start + Duration::from_nanos(1)));
+    assert_eq!(changes.noted(), Some((found, true)));
+    assert_eq!(selected.fresh(found, None, []), Some(found));
+    assert_eq!(selected.fresh(found, THIRTY, []), None);
+    assert_eq!(selected.fresh(found, None, [found]), None);
+    changes.note(found);
+    assert_eq!(changes.noted(), Some((found, false)));
+    assert_eq!(selected.fresh(found, THIRTY, []), Some(found));
 }
 
 #[test]
