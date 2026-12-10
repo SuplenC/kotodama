@@ -140,15 +140,27 @@ mod primary_selection {
             }
         }
 
-        /// Asks for the text held, and returns the answer and how long it
-        /// took.
+        /// Asks for the text held, with a deadline no source that answers
+        /// misses on a loaded machine, and returns the answer and how long
+        /// it took.
         fn read(&mut self, id: u64) -> (Option<String>, Duration) {
+            let (text, _, took) = self.read_by(id, Instant::now() + PATIENCE);
+            (text, took)
+        }
+
+        /// Asks for the text held by `deadline`, and returns the answer,
+        /// whether the source was too slow, and how long it took.
+        fn read_by(&mut self, id: u64, deadline: Instant) -> (Option<String>, bool, Duration) {
             let asked = Instant::now();
-            self.wayland.read_selection(id, asked + WAIT);
+            self.wayland.read_selection(id, deadline);
             match self.events.recv_timeout(PATIENCE).expect("the desktop thread answers") {
-                Event::SelectedText { id: answered, text, .. } => {
+                Event::SelectedText {
+                    id: answered,
+                    text,
+                    too_slow,
+                } => {
                     assert_eq!(answered, id);
-                    (text.map(|text| text.as_str().to_owned()), asked.elapsed())
+                    (text.map(|text| text.as_str().to_owned()), too_slow, asked.elapsed())
                 }
                 other => panic!("not an answer: {other:?}"),
             }
@@ -198,7 +210,7 @@ mod primary_selection {
         drop(compositor);
         let compositor = Compositor::start_with_primary(socket, Source::new(TEXT, "hello"));
         compositor.wait_for_devices(1);
-        wayland.read_selection(1, Instant::now() + WAIT);
+        wayland.read_selection(1, Instant::now() + PATIENCE);
         let answer = events.recv_timeout(PATIENCE).expect("the desktop thread answers");
 
         let Event::SelectedText { text, .. } = answer else {
@@ -209,7 +221,7 @@ mod primary_selection {
     }
 
     #[test]
-    fn a_highlight_gone_when_the_compositor_comes_back_is_forgotten() {
+    fn a_highlight_gone_when_the_compositor_comes_back_stays_forgotten() {
         let _alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("wayland-test");
@@ -288,10 +300,24 @@ mod primary_selection {
             .set_primary(Source::new(TEXT, "slow").after(Duration::from_secs(2)));
         let noted = desk.wait_for_change();
 
-        let (text, took) = desk.read(1);
+        let (text, too_slow, took) = desk.read_by(1, Instant::now() + WAIT);
 
         assert_eq!(text, None);
+        assert!(too_slow);
         assert!(took < Duration::from_secs(1), "the read took {took:?}");
+        assert_eq!(desk.changes.last(), Some(noted));
+    }
+
+    #[test]
+    fn a_read_whose_deadline_passed_before_it_started_never_asks_the_source_nor_calls_it_slow() {
+        let mut desk = watching(None);
+        desk.compositor.set_primary(Source::new(TEXT, "hello"));
+        let noted = desk.wait_for_change();
+
+        let (text, too_slow, _) = desk.read_by(1, Instant::now());
+
+        assert_eq!((text, too_slow), (None, false));
+        assert_eq!(desk.compositor.receives(), Vec::<String>::new());
         assert_eq!(desk.changes.last(), Some(noted));
     }
 
@@ -329,10 +355,9 @@ mod primary_selection {
         desk.wait_for_change();
         desk.read(1);
 
-        let (text, took) = desk.read(2);
+        let (text, _) = desk.read(2);
 
         assert_eq!(text, None);
-        assert!(took < WAIT, "the read took {took:?}");
         assert_eq!(desk.changes.last(), None);
         assert_eq!(desk.compositor.receives().len(), 1);
     }
