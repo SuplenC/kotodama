@@ -243,7 +243,7 @@ Sign up in the Manifest with the patterns of the text you can read, regular expr
 patterns = ['^[\s\d.,+\-−*/×÷^%()]*\d[\d.,]*[\s+\-−*/×÷^%()][\s\d.,+\-−*/×÷^%()]*\d[\s\d.,+\-−*/×÷^%()]*$']
 ```
 
-A pattern matches anywhere in the text unless you anchor it. `[selected_text]` needs at least one, and the Daemon refuses a Manifest whose pattern isn't a regular expression. When the menu opens plainly (`kotodama toggle`, or `kotodama open` with no query, View or app) and the user highlighted text in another window within the last 30 seconds, the Daemon reads it and sends it to each Extension with a pattern that matches:
+A pattern matches anywhere in the text unless you anchor it. `[selected_text]` needs at least one, and the Daemon refuses a Manifest whose pattern isn't a regular expression. When the menu opens plainly (`kotodama toggle`, or `kotodama open` with no query, View or app) and the user highlighted text in another window (within the last `fresh_seconds`, when the user sets that), the Daemon reads it and sends it to each Extension with a pattern that matches:
 
 ```json
 {"selected_text": {"id": 6, "text": "+475,237 -331,601"}}

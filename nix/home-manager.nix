@@ -456,9 +456,9 @@ in
         the menu opens. Off, the Daemon never reads it, and no Extension gets
         it. Unset, true.
       '';
-      freshSeconds = optional (lib.types.ints.between 1 3600) ''
-        `fresh_seconds`: how long after it is highlighted the text is offered.
-        Unset, 30.
+      freshSeconds = optional lib.types.ints.positive ''
+        `fresh_seconds`: how long after it is highlighted the text is offered,
+        in seconds. Unset, it is offered however long ago it was highlighted.
       '';
       refused = optional (lib.types.listOf lib.types.str) ''
         `refused`: Extensions, by name, that never get the text, neither as

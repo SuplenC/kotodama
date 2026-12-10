@@ -142,8 +142,9 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         if !self.selected_settings.enabled {
             return;
         }
+        let fresh = self.selected_settings.fresh;
         let showing = self.sessions.values().filter_map(|session| session.shown_at);
-        let Some(change) = self.selected.fresh(now, self.selected_settings.fresh, showing) else {
+        let Some(change) = self.selected.fresh(now, fresh, showing) else {
             return;
         };
         let (id, deadline) = self.selected.read(change, now);

@@ -24,12 +24,16 @@
 //!
 //! While watched, each change of the primary selection is noted by its time
 //! alone, in `selected_text::Changes`, and its offer is held unread, the one
-//! before it destroyed. What stood when data-control was bound is no change:
-//! the compositor announces it to every client that binds, and it may be
-//! hours old. An offer that a password manager marked, or that has no text,
-//! is noted as nothing. The text is read only when the Daemon asks, as a
+//! before it destroyed. What stands when data-control is bound, which the
+//! compositor announces to every client that binds, is held too: after the
+//! compositor came back it keeps the time noted before, and with nothing
+//! noted before it is noted at the bind, its age unknown, so the Daemon
+//! offers it only with no `fresh_seconds`. An offer that a password manager marked, or that has no
+//! text, is noted as nothing. The text is read only when the Daemon asks, as a
 //! plain open finds a fresh change: through a pipe, until the source closes
 //! it, has written over `selected_text::MAX_BYTES`, or the deadline passes.
+//! An offer read in full, or past that size, that holds no Selected text is
+//! let go and its change forgotten, so later opens don't read it again.
 //!
 //! Keys wait `[desktop] settle_ms` after the menu closes before they go out. The window
 //! that gets the keyboard back may not take keys at once: `QtWayland` makes a
@@ -253,7 +257,11 @@ impl Desktop for Wayland {
 
     fn read_selection(&mut self, id: u64, deadline: Instant) {
         if !self.send(linux::Request::Read { id, deadline }) {
-            let _ = self.events.send(Event::SelectedText { id, text: None });
+            let _ = self.events.send(Event::SelectedText {
+                id,
+                text: None,
+                too_slow: false,
+            });
         }
     }
 }
@@ -329,6 +337,7 @@ mod linux {
     use crate::selected_text::Changes;
     use crate::selected_text::MAX_BYTES;
     use crate::selected_text::Text;
+    use crate::selected_text::WAIT;
 
     /// What the Daemon asks of the thread.
     pub enum Request {
@@ -581,8 +590,11 @@ mod linux {
                 }
                 Request::Read { id, deadline } => {
                     self.take_waited();
-                    let text = self.client.as_mut().and_then(|client| client.read(deadline));
-                    let _ = self.events.send(Event::SelectedText { id, text });
+                    let (text, too_slow) = self
+                        .client
+                        .as_mut()
+                        .map_or((None, false), |client| client.read(deadline));
+                    let _ = self.events.send(Event::SelectedText { id, text, too_slow });
                 }
             }
         }
@@ -640,10 +652,6 @@ mod linux {
                 .map(|manager| manager.create_virtual_keyboard(&seat, &qh, ()))
                 .map_err(|err| format!("the compositor has no virtual keyboards: {err}"));
             let data = DataControl::bind(&globals, &seat, &qh);
-            if let Some(changes) = &watching {
-                // Whatever was held belonged to a connection that is gone.
-                changes.forget();
-            }
             let mut state = State {
                 primary: Primary {
                     changes: watching,
@@ -652,12 +660,18 @@ mod linux {
                 },
             };
             queue.roundtrip(&mut state).map_err(|err| err.to_string())?;
-            // A highlight counts as a change only from here on: what stood
-            // at the bind is none. The line tells when that is, and nothing
-            // of the text.
+            // What stood at the bind is held (`Primary::announced`). The
+            // line tells when following starts, and nothing of the text. A
+            // connection that can't follow the primary selection holds
+            // nothing, so a change noted before it is let go, or every open
+            // would ask for it.
+            let follows = data.as_ref().is_ok_and(DataControl::follows_primary);
+            if !follows {
+                state.primary.forget();
+            }
             if state.primary.changes.is_some()
                 && let Ok(data) = &data
-                && data.follows_primary()
+                && follows
             {
                 log::debug!("following the primary selection through {}", data.protocol());
             }
@@ -773,29 +787,56 @@ mod linux {
                 .map_err(|err| Failed::Lost(err.to_string()))
         }
 
-        /// The text of the primary selection held, read until `deadline`;
-        /// `None` when nothing is held, or it is no Selected text.
-        fn read(&mut self, deadline: Instant) -> Option<Text> {
-            let (offer, mime) = self.state.primary.held.as_ref()?;
+        /// The text of the primary selection held, read until `deadline`,
+        /// and whether the source took the read and ran out of time, having
+        /// had at least half an open's wait for it. No text
+        /// when nothing is held, when the deadline passed before the read
+        /// could start, or when the offer holds no Selected text, in which
+        /// case it is let go ([`Primary::forget`]).
+        fn read(&mut self, deadline: Instant) -> (Option<Text>, bool) {
+            let Some((offer, mime)) = self.state.primary.held.as_ref() else {
+                // A change noted with nothing held is never read: let it go,
+                // so the next open doesn't ask.
+                self.state.primary.forget();
+                return (None, false);
+            };
+            // A source is slow only if it had a fair share of the wait: one
+            // asked late, as after this thread typed or pasted for an Action,
+            // would lose its highlight for the thread's own delay.
+            let given = deadline.saturating_duration_since(Instant::now());
+            if given.is_zero() {
+                return (None, false);
+            }
             let (pipe, write) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
                 Ok(pipe) => pipe,
                 Err(err) => {
                     log::warn!("no pipe to read the primary selection through: {err}");
-                    return None;
+                    return (None, false);
                 }
             };
             offer.receive((*mime).to_owned(), &write);
             // The request carries its own copy of the write end; ours must
             // close, or the read never ends.
             drop(write);
-            self.queue.flush().ok()?;
-            match read_until(pipe, deadline) {
+            if self.queue.flush().is_err() {
+                return (None, false);
+            }
+            let text = match read_until(pipe, deadline) {
                 Ok(bytes) => Text::read(bytes),
                 Err(err) => {
                     log::debug!("no Selected text: {err}");
-                    None
+                    match err {
+                        Unread::TooSlow => return (None, given >= WAIT / 2),
+                        // A failed poll or read says nothing of the offer.
+                        Unread::Io(_) => return (None, false),
+                        Unread::TooBig => None,
+                    }
                 }
+            };
+            if text.is_none() {
+                self.state.primary.forget();
             }
+            (text, false)
         }
     }
 
@@ -825,7 +866,12 @@ mod linux {
 
     impl Primary {
         /// The primary selection changed to `offer`, offered as `mimes`, or
-        /// was cleared, at `now`.
+        /// was cleared, at `now`. The first announcement on a connection is
+        /// of what stands at the bind: after the compositor came back, a
+        /// selection still standing keeps the time noted before the
+        /// connection was lost, as the same highlight most likely stands;
+        /// with nothing noted before, it is noted at the bind, its age
+        /// unknown ([`Changes::note_standing`]).
         fn announced(&mut self, offer: Option<PrimaryOffer>, mimes: &[String], now: Instant) {
             self.held = None;
             let standing = !std::mem::replace(&mut self.bound, true);
@@ -834,11 +880,27 @@ mod linux {
             };
             let text = mime::text(mimes.iter().map(String::as_str));
             match (offer, text) {
-                (Some(offer), Some(mime)) if !standing => {
+                (Some(offer), Some(mime)) => {
                     self.held = Some((offer, mime));
-                    changes.note(now);
+                    if !standing {
+                        changes.note(now);
+                    } else if changes.last().is_none() {
+                        changes.note_standing(now);
+                    }
                 }
                 _ => changes.forget(),
+            }
+        }
+
+        /// The offer held was read in full, or past [`MAX_BYTES`], and holds
+        /// no Selected text, or nothing is held to read. An offer's data
+        /// never changes, so it is let go and its change forgotten: later
+        /// opens read nothing until the next change. Changes are noted on
+        /// this thread too, so the change forgotten is the offer's own.
+        fn forget(&mut self) {
+            self.held = None;
+            if let Some(changes) = &self.changes {
+                changes.forget();
             }
         }
 

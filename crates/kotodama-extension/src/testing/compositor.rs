@@ -166,7 +166,29 @@ impl Compositor {
     /// When the socket or the display can't be made.
     #[must_use]
     pub fn start(socket: PathBuf) -> Self {
-        Compositor::listen(socket, true)
+        Compositor::listen(socket, true, None)
+    }
+
+    /// Listens on `socket` with a seat and no data-control, so a client can
+    /// neither copy nor follow the primary selection.
+    ///
+    /// # Panics
+    ///
+    /// When the socket or the display can't be made.
+    #[must_use]
+    pub fn start_without_data_control(socket: PathBuf) -> Self {
+        Compositor::serve_with(socket, true, false, None)
+    }
+
+    /// Listens on `socket` with `primary` as the primary selection from the
+    /// start, so a client that connects at once finds it standing.
+    ///
+    /// # Panics
+    ///
+    /// When the socket or the display can't be made.
+    #[must_use]
+    pub fn start_with_primary(socket: PathBuf, primary: Source) -> Self {
+        Compositor::listen(socket, true, Some(primary))
     }
 
     /// Listens on `socket` with no seat, so a client that needs one can't
@@ -177,22 +199,28 @@ impl Compositor {
     /// When the socket or the display can't be made.
     #[must_use]
     pub fn start_without_seat(socket: PathBuf) -> Self {
-        Compositor::listen(socket, false)
+        Compositor::listen(socket, false, None)
     }
 
-    fn listen(socket: PathBuf, seat: bool) -> Self {
+    fn listen(socket: PathBuf, seat: bool, primary: Option<Source>) -> Self {
+        Compositor::serve_with(socket, seat, true, primary)
+    }
+
+    fn serve_with(socket: PathBuf, seat: bool, data_control: bool, primary: Option<Source>) -> Self {
         let listener = ListeningSocket::bind_absolute(socket.clone()).expect("listen as the faked compositor");
         let display = wayland_server::Display::<State>::new().expect("make the faked compositor's display");
         let handle = display.handle();
         if seat {
             handle.create_global::<State, WlSeat, ()>(1, ());
         }
-        handle.create_global::<State, ExtDataControlManagerV1, ()>(1, ());
+        if data_control {
+            handle.create_global::<State, ExtDataControlManagerV1, ()>(1, ());
+        }
         let log = Arc::new(Log::default());
         let state = State {
             devices: Vec::new(),
             selection: None,
-            primary: None,
+            primary: primary.map(Arc::new),
             log: Arc::clone(&log),
         };
         let (commands, inbox) = mpsc::channel();

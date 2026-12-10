@@ -338,7 +338,7 @@ in_search = false   # projects and scripts only in their app
 
 Highlight text in any window, then open the menu with its key: the first rows are what can be done with that text, the **Selected text**. Each Extension that reads it may answer with a **Reading**, such as the sum of the numbers highlighted, a link to open or JSON pretty-printed; each Bundled extension's section below says what it reads. Up to two Readings come first, then one plain row for the text itself, then the usual rows; typing finds the other Readings and the plain row's Actions, as `sum`, `json` or `translate` does. Enter on a Reading copies its result and closes the menu, and "Paste Result" in its Action panel pastes it into the window you came from, over the highlight where that window allows it. Enter on the plain row runs `primary_action`, a web search unless you set another, or copies the text when that Action isn't installed; its Action panel holds every Extension's Actions on text, such as "Translate" and the transforms.
 
-The text is read only when the menu opens plainly, by `kotodama toggle` or `kotodama open` with nothing asked, within `fresh_seconds` of the highlight. Text highlighted in the menu's own search box, text over 64 kB or only whitespace, and text a password manager marks sensitive are never offered. A highlight is used once: after an Action runs on one of its rows, the menu opens as usual until you highlight again; Esc, or closing the menu, keeps it on offer.
+The text is read only when the menu opens plainly, by `kotodama toggle` or `kotodama open` with nothing asked: however long ago you highlighted it, or, with `fresh_seconds` set, only within that many seconds of the highlight. Text highlighted in the menu's own search box, text over 64 kB or only whitespace, and text a password manager marks sensitive are never offered. A highlight stays on offer for every plain open until you highlight something else, whether or not an Action ran on one of its rows.
 
 What is kept of it:
 
@@ -350,12 +350,12 @@ What is kept of it:
 ```toml
 [selected_text]
 enabled = true                       # false turns it off: the highlight isn't followed at all
-fresh_seconds = 30                   # how long after a highlight it is offered; 1 to 3600
+# fresh_seconds = 30                 # offer it only this many seconds after a highlight; unset, no limit
 refused = []                         # Extensions that never get it, by name: neither sent it nor offered on the plain row
 primary_action = "web-search/search" # what Enter runs on the plain row, as "<extension>/<action>"
 ```
 
-`docs/adr/0043-the-selected-text-is-read-as-the-menu-opens-and-extensions-that-sign-up-answer-with-readings.md` gives the reasons, and `docs/extensions.md` how an Extension answers.
+`docs/adr/0043-the-selected-text-is-read-as-the-menu-opens-and-extensions-that-sign-up-answer-with-readings.md` and `docs/adr/0044-the-selected-text-stays-on-offer-until-the-next-highlight.md` give the reasons, and `docs/extensions.md` how an Extension answers.
 
 ### Trying it
 

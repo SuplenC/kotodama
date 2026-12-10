@@ -6,7 +6,6 @@ use kotodama_protocol::ActionRef;
 use kotodama_protocol::Problem;
 
 use super::Changes;
-use super::DEFAULT_FRESH;
 use super::MAX_BYTES;
 use super::SelectedText;
 use super::Settings;
@@ -15,6 +14,7 @@ use super::WAIT;
 use crate::problem::Report;
 
 const SECOND: Duration = Duration::from_secs(1);
+const THIRTY: Option<Duration> = Some(Duration::from_secs(30));
 
 fn text(bytes: &[u8]) -> Option<String> {
     Text::read(bytes.to_vec()).map(|text| text.as_str().to_owned())
@@ -88,15 +88,48 @@ fn state(start: Instant) -> (Arc<Changes>, SelectedText) {
 fn a_change_is_fresh_for_fresh_seconds_and_no_longer() {
     let start = Instant::now();
     let (changes, selected) = state(start);
-    assert_eq!(selected.fresh(start, DEFAULT_FRESH, []), None);
+    assert_eq!(selected.fresh(start, THIRTY, []), None);
 
     let at = start + SECOND;
     changes.note(at);
 
-    assert_eq!(selected.fresh(at + 29 * SECOND, DEFAULT_FRESH, []), Some(at));
-    assert_eq!(selected.fresh(at + DEFAULT_FRESH, DEFAULT_FRESH, []), Some(at));
-    assert_eq!(selected.fresh(at + 31 * SECOND, DEFAULT_FRESH, []), None);
-    assert_eq!(selected.fresh(at + 31 * SECOND, 60 * SECOND, []), Some(at));
+    assert_eq!(selected.fresh(at + 29 * SECOND, THIRTY, []), Some(at));
+    assert_eq!(selected.fresh(at + 30 * SECOND, THIRTY, []), Some(at));
+    assert_eq!(selected.fresh(at + 31 * SECOND, THIRTY, []), None);
+    assert_eq!(selected.fresh(at + 31 * SECOND, Some(60 * SECOND), []), Some(at));
+}
+
+#[test]
+fn with_no_limit_a_change_of_any_age_is_fresh() {
+    let start = Instant::now();
+    let (changes, selected) = state(start);
+    let at = start + SECOND;
+    changes.note(at);
+
+    assert_eq!(selected.fresh(at, None, []), Some(at));
+    assert_eq!(
+        selected.fresh(at + Duration::from_hours(10 * 365 * 24), None, []),
+        Some(at)
+    );
+    // A clock read before the change, as a stale `now` could be, counts as no time at all.
+    assert_eq!(selected.fresh(start, None, []), Some(at));
+}
+
+#[test]
+fn a_selection_found_standing_is_noted_when_found_and_offered_only_with_no_limit() {
+    let start = Instant::now();
+    let (changes, selected) = state(start);
+    let found = start + SECOND;
+
+    changes.note_standing(found);
+
+    assert_eq!(changes.noted(), Some((found, true)));
+    assert_eq!(selected.fresh(found, None, []), Some(found));
+    assert_eq!(selected.fresh(found, THIRTY, []), None);
+    assert_eq!(selected.fresh(found, None, [found]), None);
+    changes.note(found);
+    assert_eq!(changes.noted(), Some((found, false)));
+    assert_eq!(selected.fresh(found, THIRTY, []), Some(found));
 }
 
 #[test]
@@ -106,11 +139,11 @@ fn a_change_noted_while_a_menu_shows_is_the_menus_own() {
     let shown = start + SECOND;
     changes.note(shown + SECOND);
 
-    assert_eq!(selected.fresh(shown + 2 * SECOND, DEFAULT_FRESH, [shown]), None);
+    assert_eq!(selected.fresh(shown + 2 * SECOND, THIRTY, [shown]), None);
     // A change from before the menu showed is the user's.
     let before = shown.checked_sub(Duration::from_millis(10)).unwrap();
     changes.note(before);
-    assert_eq!(selected.fresh(shown + 2 * SECOND, DEFAULT_FRESH, [shown]), Some(before));
+    assert_eq!(selected.fresh(shown + 2 * SECOND, THIRTY, [shown]), Some(before));
 }
 
 #[test]
@@ -122,12 +155,9 @@ fn a_change_noted_before_a_menu_hid_is_never_offered() {
 
     selected.hidden(shown);
 
-    assert_eq!(selected.fresh(shown + 3 * SECOND, DEFAULT_FRESH, []), None);
+    assert_eq!(selected.fresh(shown + 3 * SECOND, THIRTY, []), None);
     changes.note(shown + 4 * SECOND);
-    assert_eq!(
-        selected.fresh(shown + 5 * SECOND, DEFAULT_FRESH, []),
-        Some(shown + 4 * SECOND)
-    );
+    assert_eq!(selected.fresh(shown + 5 * SECOND, THIRTY, []), Some(shown + 4 * SECOND));
 }
 
 #[test]
@@ -151,7 +181,7 @@ fn the_text_read_is_the_text_for_this_open() {
     changes.note(start);
 
     let (id, _) = selected.read(start, start + SECOND);
-    assert!(selected.arrived(id, Text::read(b"2 + 2".to_vec()), start));
+    assert!(selected.arrived(id, Text::read(b"2 + 2".to_vec()), false, start));
 
     assert!(!selected.reading());
     assert_eq!(selected.deadline(), None);
@@ -165,11 +195,11 @@ fn an_answer_to_another_read_or_after_the_deadline_is_dropped() {
     changes.note(start);
     let (first, deadline) = selected.read(start, start + SECOND);
 
-    assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec()), start));
+    assert!(!selected.arrived(first + 1, Text::read(b"stale".to_vec()), false, start));
     assert!(selected.reading());
     assert!(!selected.expire(deadline.checked_sub(Duration::from_millis(1)).unwrap()));
     assert!(selected.expire(deadline));
-    assert!(!selected.arrived(first, Text::read(b"late".to_vec()), deadline));
+    assert!(!selected.arrived(first, Text::read(b"late".to_vec()), false, deadline));
 
     assert_eq!(selected.text(), None);
 }
@@ -181,7 +211,7 @@ fn an_answer_at_the_deadline_ends_the_read_without_its_text_before_it_expires() 
     changes.note(start);
     let (id, deadline) = selected.read(start, start + SECOND);
 
-    let ended = selected.arrived(id, Text::read(b"late".to_vec()), deadline);
+    let ended = selected.arrived(id, Text::read(b"late".to_vec()), false, deadline);
 
     assert!(ended);
     assert!(!selected.reading());
@@ -196,7 +226,7 @@ fn no_text_from_the_source_is_no_selected_text() {
 
     let (id, _) = selected.read(start, start + SECOND);
 
-    assert!(selected.arrived(id, None, start));
+    assert!(selected.arrived(id, None, false, start));
     assert_eq!(selected.text(), None);
 }
 
@@ -207,7 +237,7 @@ fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
     let at = start + SECOND;
     changes.note(at);
     let (id, _) = selected.read(at, at + SECOND);
-    selected.arrived(id, Text::read(b"hello".to_vec()), start);
+    selected.arrived(id, Text::read(b"hello".to_vec()), false, start);
 
     selected.hidden(at + 2 * SECOND);
     let dropped = selected.over();
@@ -215,7 +245,7 @@ fn the_text_is_dropped_when_the_open_is_over_and_stays_on_offer() {
     assert!(dropped);
     assert!(!selected.over());
     assert_eq!(selected.text(), None);
-    assert_eq!(selected.fresh(at + 3 * SECOND, DEFAULT_FRESH, []), Some(at));
+    assert_eq!(selected.fresh(at + 3 * SECOND, THIRTY, []), Some(at));
 }
 
 #[test]
@@ -228,28 +258,38 @@ fn a_read_under_way_ends_with_its_open_and_its_answer_is_dropped() {
     assert!(selected.over());
 
     assert!(!selected.reading());
-    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), start));
+    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), false, start));
     assert_eq!(selected.text(), None);
 }
 
 #[test]
-fn a_used_change_is_never_offered_again_and_the_next_one_is() {
+fn a_change_whose_source_was_too_slow_is_never_offered_and_the_next_one_is() {
     let start = Instant::now();
     let (changes, mut selected) = state(start);
     let at = start + SECOND;
     changes.note(at);
-    let (id, _) = selected.read(at, at + SECOND);
-    selected.arrived(id, Text::read(b"hello".to_vec()), start);
+    let (id, deadline) = selected.read(at, at);
 
-    selected.used();
-    selected.hidden(at + 2 * SECOND);
+    assert!(selected.expire(deadline));
+    assert_eq!(selected.fresh(deadline, None, []), Some(at));
+    assert!(!selected.arrived(id, None, true, deadline + SECOND));
 
-    assert_eq!(selected.fresh(at + 3 * SECOND, DEFAULT_FRESH, []), None);
-    changes.note(at + 4 * SECOND);
-    assert_eq!(
-        selected.fresh(at + 5 * SECOND, DEFAULT_FRESH, []),
-        Some(at + 4 * SECOND)
-    );
+    assert_eq!(selected.fresh(deadline, None, []), None);
+    changes.note(deadline + SECOND);
+    assert_eq!(selected.fresh(deadline + SECOND, None, []), Some(deadline + SECOND));
+}
+
+#[test]
+fn a_change_read_for_an_open_that_ended_first_stays_on_offer() {
+    let start = Instant::now();
+    let (changes, mut selected) = state(start);
+    let at = start + SECOND;
+    changes.note(at);
+    selected.read(at, at);
+
+    selected.over();
+
+    assert_eq!(selected.fresh(at + SECOND, None, []), Some(at));
 }
 
 #[test]
@@ -262,7 +302,7 @@ fn turning_it_off_forgets_the_text_and_the_read() {
     selected.off();
 
     assert!(!selected.reading());
-    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), start));
+    assert!(!selected.arrived(id, Text::read(b"hello".to_vec()), false, start));
     assert_eq!(selected.text(), None);
     assert_eq!(changes.last(), None);
 }
@@ -275,13 +315,13 @@ fn settings(toml: &str) -> (Settings, Vec<Problem>) {
 }
 
 #[test]
-fn by_default_it_is_on_for_thirty_seconds_refuses_nobody_and_searches_the_web() {
+fn by_default_it_is_on_with_no_time_limit_refuses_nobody_and_searches_the_web() {
     let (settings, problems) = settings("");
 
     assert_eq!(problems, []);
     assert_eq!(settings, Settings::default());
     assert!(settings.enabled);
-    assert_eq!(settings.fresh, Duration::from_secs(30));
+    assert_eq!(settings.fresh, None);
     assert_eq!(settings.refused, Vec::<String>::new());
     assert_eq!(
         settings.primary_action,
@@ -307,7 +347,7 @@ fn every_setting_is_read() {
         settings,
         Settings {
             enabled: false,
-            fresh: Duration::from_secs(90),
+            fresh: Some(Duration::from_secs(90)),
             refused: vec!["notes".into(), "calculator".into()],
             primary_action: ActionRef {
                 extension: "text-tools".into(),
@@ -343,10 +383,23 @@ fn a_setting_that_cant_be_read_is_a_problem_and_keeps_its_default() {
 }
 
 #[test]
-fn fresh_seconds_reach_an_hour_at_most() {
-    assert_eq!(
-        settings("[selected_text]\nfresh_seconds = 3600").0.fresh,
-        Duration::from_secs(3600)
-    );
-    assert_eq!(settings("[selected_text]\nfresh_seconds = 3601").1.len(), 1);
+fn fresh_seconds_has_no_upper_bound() {
+    let year = 365 * 24 * 60 * 60;
+    let (settings, problems) = settings(&format!("[selected_text]\nfresh_seconds = {year}"));
+
+    assert_eq!(problems, []);
+    assert_eq!(settings.fresh, Some(Duration::from_secs(year)));
+}
+
+#[test]
+fn zero_or_negative_fresh_seconds_is_a_problem_that_says_to_leave_it_out_for_no_limit() {
+    for secs in ["0", "-5", "1.5", "\"30\""] {
+        let (settings, problems) = settings(&format!("[selected_text]\nfresh_seconds = {secs}"));
+
+        assert_eq!(settings.fresh, None, "{secs}");
+        let [problem] = &problems[..] else {
+            panic!("one problem for {secs}: {problems:?}");
+        };
+        assert!(problem.message.contains("leave it out"), "{}", problem.message);
+    }
 }

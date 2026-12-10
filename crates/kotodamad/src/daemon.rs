@@ -256,10 +256,13 @@ pub enum Event {
         message: ToFrontEnd,
     },
     /// The desktop's answer to the read `id` of the Selected text: the text,
-    /// or `None` when the source had none or was too slow.
+    /// or `None` when the source had none or was too slow, and whether the
+    /// source took the read and ran out of time (`too_slow`), as against
+    /// a read the desktop never started before the deadline.
     SelectedText {
         id: u64,
         text: Option<Text>,
+        too_slow: bool,
     },
 }
 
@@ -319,10 +322,11 @@ impl fmt::Debug for Event {
                 .field("front_end", front_end)
                 .field("message", message)
                 .finish(),
-            Event::SelectedText { id, text } => f
+            Event::SelectedText { id, text, too_slow } => f
                 .debug_struct("SelectedText")
                 .field("id", id)
                 .field("text", text)
+                .field("too_slow", too_slow)
                 .finish(),
         }
     }
@@ -1719,8 +1723,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     session.send(message);
                 }
             }
-            Event::SelectedText { id, text } => {
-                if self.selected.arrived(id, text, now) {
+            Event::SelectedText { id, text, too_slow } => {
+                if self.selected.arrived(id, text, too_slow, now) {
                     self.selected_text_arrived(now);
                 }
             }

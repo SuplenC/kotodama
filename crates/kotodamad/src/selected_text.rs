@@ -5,15 +5,17 @@
 //!
 //! The desktop thread notes each change by its time alone, in [`Changes`],
 //! and reads the text only when asked. A plain open (`toggle` that opens,
-//! `open` with nothing asked) loads that time: no change within
-//! `fresh_seconds`, a change the menu made itself, or one already used ends
-//! it there. Otherwise [`SelectedText::read`] has the desktop read the text,
-//! and the open waits for it at most [`WAIT`].
+//! `open` with nothing asked) loads that time: no change, one older than
+//! `fresh_seconds` where that is set, a change the menu made itself, or one
+//! whose source took a read and ran out of time ends it there. Otherwise
+//! [`SelectedText::read`] has the desktop read the text, and the open waits
+//! for it at most [`WAIT`]. A change is read on every plain open that finds
+//! it, until the next one, whatever ran on its rows.
 //!
 //! ```text
 //!   plain open ──fresh──▶ Reading ──text──▶ Held ──open over──▶ none
 //!                            │
-//!                            └──deadline, no text──▶ none (the open goes on)
+//!                            └──deadline──▶ none (the open goes on)
 //! ```
 //!
 //! The open is over once the menu it was read for hides, closes or goes
@@ -24,13 +26,12 @@
 //! waits ends it.
 //!
 //! The search side reads the text of this open through
-//! [`SelectedText::text`], and marks it used through
-//! [`SelectedText::used`] once an Action runs on it.
+//! [`SelectedText::text`].
 //!
 //! ```toml
 //! [selected_text]
 //! enabled = true                       # the one switch
-//! fresh_seconds = 30                   # how long after a change the text is offered
+//! # fresh_seconds = 30                 # offered only this long after a change; unset, however long
 //! refused = []                         # Extensions that never get it
 //! primary_action = "web-search/search" # what Enter runs on the plain row
 //! ```
@@ -62,13 +63,6 @@ use kotodama_protocol::Value;
 
 use crate::problem::Report;
 
-/// How long after a change of the primary selection its text is offered,
-/// unless `[selected_text] fresh_seconds` says otherwise: time to highlight
-/// something and reach for the menu's key, and short enough that what was
-/// highlighted long ago doesn't come back.
-pub const DEFAULT_FRESH: Duration = Duration::from_secs(30);
-/// The longest `fresh_seconds`: an hour.
-const MAX_FRESH_SECS: i64 = 60 * 60;
 /// What Enter runs on the plain row unless `[selected_text] primary_action`
 /// says otherwise: a web search for the text.
 pub const DEFAULT_PRIMARY_ACTION: (&str, &str) = ("web-search", "search");
@@ -86,8 +80,9 @@ pub const WAIT: Duration = Duration::from_millis(30);
 pub struct Settings {
     /// The one switch.
     pub enabled: bool,
-    /// How long after a change the text is offered.
-    pub fresh: Duration,
+    /// How long after a change the text is offered; `None`, the default,
+    /// however long ago it changed.
+    pub fresh: Option<Duration>,
     /// The Extensions that never get it, by name, as the config lists them.
     pub refused: Vec<String>,
     /// What Enter runs on the plain row.
@@ -98,7 +93,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             enabled: true,
-            fresh: DEFAULT_FRESH,
+            fresh: None,
             refused: Vec::new(),
             primary_action: ActionRef {
                 extension: DEFAULT_PRIMARY_ACTION.0.to_owned(),
@@ -131,11 +126,14 @@ impl Settings {
                     _ => Err("should be true or false"),
                 },
                 "fresh_seconds" => match value {
-                    Value::Integer(secs) if (1..=MAX_FRESH_SECS).contains(secs) => {
-                        settings.fresh = Duration::from_secs(secs.unsigned_abs());
+                    Value::Integer(secs) if *secs >= 1 => {
+                        settings.fresh = Some(Duration::from_secs(secs.unsigned_abs()));
                         Ok(())
                     }
-                    _ => Err("should be a number of seconds from 1 to 3600"),
+                    _ => Err(
+                        "should be a whole number of seconds from 1; leave it out to offer the text however \
+                              long ago it was highlighted",
+                    ),
                 },
                 "refused" => names(value)
                     .map(|refused| settings.refused = refused)
@@ -180,9 +178,11 @@ fn action(value: &Value) -> Option<ActionRef> {
 /// When the primary selection last changed into something that may be
 /// Selected text, as the desktop thread notes it and the Daemon reads it:
 /// nanoseconds on the Daemon's monotonic clock, from `epoch`, exact so a
-/// change just after a menu showed is never taken for one before it; 0 for
-/// nothing usable. One atomic, so the desktop thread never wakes the Daemon
-/// for a change, and an open learns of one with a single load.
+/// change just after a menu showed is never taken for one before it, with
+/// [`AGE_UNKNOWN`] set for a selection found standing as the desktop began
+/// to follow it; 0 for nothing usable. One atomic, so the desktop thread
+/// never wakes the Daemon for a change, and an open learns of one with a
+/// single load.
 #[derive(Debug)]
 pub struct Changes {
     epoch: Instant,
@@ -202,10 +202,16 @@ impl Changes {
     /// The primary selection changed into something that may be text, at
     /// `at`.
     pub fn note(&self, at: Instant) {
-        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(u64::MAX);
-        // 0 stands for nothing: a change at the very start is noted a
-        // nanosecond late.
-        self.at.store(ns.max(1), Ordering::Relaxed);
+        self.at.store(self.nanos(at), Ordering::Relaxed);
+    }
+
+    /// The desktop began to follow the primary selection at `at`, and found
+    /// something that may be text standing, with nothing noted before: it
+    /// changed at some time before `at`, nobody knows when. It is noted at
+    /// `at`, so it is the menus' own when a menu showed before then, and
+    /// marked of unknown age.
+    pub fn note_standing(&self, at: Instant) {
+        self.at.store(self.nanos(at) | AGE_UNKNOWN, Ordering::Relaxed);
     }
 
     /// The primary selection holds nothing that can be Selected text.
@@ -216,12 +222,33 @@ impl Changes {
     /// When it last changed into something that may be text.
     #[must_use]
     pub fn last(&self) -> Option<Instant> {
+        self.noted().map(|(at, _)| at)
+    }
+
+    /// When it last changed into something that may be text, and whether
+    /// that is only when it was found standing, its age unknown.
+    #[must_use]
+    pub fn noted(&self) -> Option<(Instant, bool)> {
         match self.at.load(Ordering::Relaxed) {
             0 => None,
-            ns => Some(self.epoch + Duration::from_nanos(ns)),
+            noted => Some((
+                self.epoch + Duration::from_nanos(noted & !AGE_UNKNOWN),
+                noted & AGE_UNKNOWN != 0,
+            )),
         }
     }
+
+    /// `at` as noted: never 0, which stands for nothing, so a change at the
+    /// very start is noted a nanosecond late, and never reaching
+    /// [`AGE_UNKNOWN`], 292 years on.
+    fn nanos(&self, at: Instant) -> u64 {
+        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(u64::MAX);
+        ns.clamp(1, AGE_UNKNOWN - 1)
+    }
 }
+
+/// The bit of [`Changes`] set for a selection found standing.
+const AGE_UNKNOWN: u64 = 1 << 63;
 
 /// The Selected text as read: never empty or only whitespace, at most
 /// [`MAX_BYTES`]. Its `Debug` prints `<redacted>`, and it has no
@@ -258,17 +285,15 @@ impl fmt::Debug for Text {
 #[derive(Debug)]
 enum Open {
     None,
-    /// The desktop reads the change noted at `change`, and the open waits
-    /// for it until `deadline`.
+    /// The desktop reads the text, and the open waits for it until
+    /// `deadline`.
     Reading {
         id: u64,
-        change: Instant,
         deadline: Instant,
     },
     /// Read, for this open.
     Held {
         text: Text,
-        change: Instant,
     },
 }
 
@@ -277,9 +302,16 @@ enum Open {
 #[derive(Debug)]
 pub struct SelectedText {
     changes: Arc<Changes>,
-    /// The latest change that is never offered: used, or highlighted in the
-    /// menu. A change at or before it is spent.
-    spent: Option<Instant>,
+    /// The latest change that is never offered: one highlighted in one of
+    /// the menus, which is the menus' own, or one whose source took the
+    /// read and ran out of time, so that a source that never answers holds
+    /// back one open, not every one. A change at or before it is never
+    /// offered.
+    never_offered: Option<Instant>,
+    /// The latest read asked, by its id, and the change it reads: kept past
+    /// its open, as the desktop says whether the source was too slow even
+    /// after the open stopped waiting.
+    asked: Option<(u64, Instant)>,
     open: Open,
     /// Names each read, so an answer to an earlier one is dropped.
     next_id: u64,
@@ -291,7 +323,8 @@ impl SelectedText {
     pub fn new(changes: Arc<Changes>) -> Self {
         SelectedText {
             changes,
-            spent: None,
+            never_offered: None,
+            asked: None,
             open: Open::None,
             next_id: 1,
         }
@@ -303,12 +336,20 @@ impl SelectedText {
         &self.changes
     }
 
-    /// The change a plain open at `now` reads, if any: noted within `fresh`,
-    /// neither used nor highlighted in a menu, and not noted since one of the
-    /// menus showing at `now` was shown (`showing`, when each was).
-    pub fn fresh(&self, now: Instant, fresh: Duration, showing: impl IntoIterator<Item = Instant>) -> Option<Instant> {
-        let change = self.changes.last()?;
-        if now.saturating_duration_since(change) > fresh || self.spent.is_some_and(|spent| change <= spent) {
+    /// The change a plain open at `now` reads, if any: noted within `fresh`
+    /// (with `None`, however long ago, a selection of unknown age included),
+    /// never offered for another reason, and not noted since one of the
+    /// menus showing at `now` was shown (`showing`, when each was). A
+    /// selection of unknown age is never shown to be within `fresh`.
+    pub fn fresh(
+        &self,
+        now: Instant,
+        fresh: Option<Duration>,
+        showing: impl IntoIterator<Item = Instant>,
+    ) -> Option<Instant> {
+        let (change, age_unknown) = self.changes.noted()?;
+        let stale = fresh.is_some_and(|fresh| age_unknown || now.saturating_duration_since(change) > fresh);
+        if stale || self.never_offered.is_some_and(|never| change <= never) {
             return None;
         }
         showing.into_iter().all(|shown| change < shown).then_some(change)
@@ -321,7 +362,8 @@ impl SelectedText {
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + WAIT;
-        self.open = Open::Reading { id, change, deadline };
+        self.asked = Some((id, change));
+        self.open = Open::Reading { id, deadline };
         (id, deadline)
     }
 
@@ -341,31 +383,36 @@ impl SelectedText {
     }
 
     /// The desktop's answer to the read `id`, arriving at `now`: the text,
-    /// or `None` when there was none. Returns whether it ended the read the
-    /// open waits for. An answer to another read is dropped; one at or past
-    /// the deadline ends the read without its text, as the deadline would
-    /// have had the Daemon woken for it first.
-    pub fn arrived(&mut self, id: u64, text: Option<Text>, now: Instant) -> bool {
-        let Open::Reading {
-            id: awaited,
-            change,
-            deadline,
-        } = self.open
-        else {
+    /// or `None` when there was none, and whether the source took the read
+    /// and ran out of time (`too_slow`), which makes that change never
+    /// offered, even once its open is over. Returns whether it ended the
+    /// read the open waits for. An answer to another read is dropped; one at
+    /// or past the deadline ends the read without its text, as the deadline
+    /// would have had the Daemon woken for it first.
+    pub fn arrived(&mut self, id: u64, text: Option<Text>, too_slow: bool, now: Instant) -> bool {
+        if too_slow
+            && let Some((asked, change)) = self.asked
+            && asked == id
+        {
+            self.never_offer(change);
+        }
+        let Open::Reading { id: awaited, deadline } = self.open else {
             return false;
         };
         if id != awaited {
             return false;
         }
         self.open = match text {
-            Some(text) if now < deadline => Open::Held { text, change },
+            Some(text) if now < deadline => Open::Held { text },
             _ => Open::None,
         };
         true
     }
 
-    /// Gives up a read whose deadline is past at `now`: the source was too
-    /// slow, and the open goes on without the text. Returns whether it did.
+    /// Gives up a read whose deadline is past at `now`, and the open goes
+    /// on without the text. Its change stays on offer: the desktop thread
+    /// may not have started the read, busy typing or pasting, and says so
+    /// when the source itself was too slow. Returns whether it did.
     pub fn expire(&mut self, now: Instant) -> bool {
         if self.deadline().is_some_and(|deadline| deadline <= now) {
             self.open = Open::None;
@@ -380,8 +427,12 @@ impl SelectedText {
         if let Some(change) = self.changes.last()
             && change >= shown
         {
-            self.spend(change);
+            self.never_offer(change);
         }
+    }
+
+    fn never_offer(&mut self, change: Instant) {
+        self.never_offered = Some(self.never_offered.map_or(change, |never| never.max(change)));
     }
 
     /// The open the text was read for is over: its menu hid, closed or went
@@ -396,27 +447,16 @@ impl SelectedText {
     #[must_use]
     pub fn text(&self) -> Option<&str> {
         match &self.open {
-            Open::Held { text, .. } => Some(text.as_str()),
+            Open::Held { text } => Some(text.as_str()),
             _ => None,
-        }
-    }
-
-    /// An Action ran on the Selected text of this open: its change isn't
-    /// offered again, though the text stays until the open is over.
-    pub fn used(&mut self) {
-        if let Open::Held { change, .. } = self.open {
-            self.spend(change);
         }
     }
 
     /// The switch is off: nothing is read, held or noted.
     pub fn off(&mut self) {
         self.open = Open::None;
+        self.asked = None;
         self.changes.forget();
-    }
-
-    fn spend(&mut self, change: Instant) {
-        self.spent = Some(self.spent.map_or(change, |spent| spent.max(change)));
     }
 }
 

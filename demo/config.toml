@@ -13,11 +13,11 @@ menu = [
 # Text highlighted in foot or FeatherPad is read as the menu opens (the
 # guide's "Highlighted text"). These are the defaults, to change and try:
 # `enabled = false` turns it off, `refused = ["calculator"]` keeps the text
-# from the calculator, and `primary_action` is what Enter runs on the row for
-# the text.
+# from the calculator, `primary_action` is what Enter runs on the row for the
+# text, and `fresh_seconds = 30` offers it only for 30 seconds after the
+# highlight instead of until the next one.
 [selected_text]
 enabled = true
-fresh_seconds = 30
 refused = []
 primary_action = "web-search/search"
 

@@ -127,15 +127,14 @@ fn a_toggle_opens_the_menu_again_once_it_hid() {
 }
 
 #[test]
-fn the_text_is_offered_for_thirty_seconds_after_the_change() {
+fn by_default_a_highlight_days_old_is_still_offered() {
     let mut d = desk("");
     d.highlight();
 
-    d.h.advance(31 * SECOND);
+    d.h.advance(Duration::from_hours(40 * 24));
     d.toggle();
 
-    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
-    assert_eq!(d.reads(), []);
+    assert_eq!(d.reads().len(), 1);
 }
 
 #[test]
@@ -145,8 +144,83 @@ fn fresh_seconds_sets_how_long() {
 
     d.h.advance(59 * SECOND);
     d.toggle();
+    d.h.advance(2 * SECOND);
+    d.toggle();
+    d.toggle();
 
     assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn by_default_a_selection_standing_when_it_began_to_be_followed_is_offered() {
+    let mut d = desk("");
+    d.changes()
+        .expect("the desktop watches the primary selection")
+        .note_standing(d.h.now);
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn with_fresh_seconds_a_selection_of_unknown_age_is_not_offered() {
+    let mut d = desk("[selected_text]\nfresh_seconds = 3600");
+    d.changes()
+        .expect("the desktop watches the primary selection")
+        .note_standing(d.h.now);
+
+    d.toggle();
+
+    assert_eq!(d.reads(), []);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+}
+
+#[test]
+fn a_selection_found_standing_while_the_menu_shows_is_the_menus_own() {
+    let mut d = desk("");
+    d.menu_says(FromFrontEnd::Shown);
+    d.h.advance(SECOND);
+    d.changes()
+        .expect("the desktop watches the primary selection")
+        .note_standing(d.h.now);
+    d.h.advance(SECOND);
+    d.menu_says(FromFrontEnd::Hidden);
+    d.h.advance(SECOND);
+
+    d.toggle();
+
+    assert_eq!(d.reads(), []);
+}
+
+#[test]
+fn a_selection_found_standing_after_one_was_never_offered_is_offered() {
+    let mut d = desk("");
+    d.menu_says(FromFrontEnd::Shown);
+    d.h.advance(SECOND);
+    d.highlight();
+    d.menu_says(FromFrontEnd::Hidden);
+    d.h.advance(SECOND);
+    let changes = d.changes().expect("the desktop watches the primary selection");
+    changes.forget();
+    d.h.advance(SECOND);
+
+    changes.note_standing(d.h.now);
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn past_fresh_seconds_the_menu_opens_at_once_and_reads_nothing() {
+    let mut d = desk("[selected_text]\nfresh_seconds = 30");
+    d.highlight();
+
+    d.h.advance(31 * SECOND);
+    d.toggle();
+
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    assert_eq!(d.reads(), []);
 }
 
 #[test]
@@ -206,6 +280,71 @@ fn a_source_with_no_text_opens_the_menu_at_once_with_none() {
 
     assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
     assert_eq!(d.h.daemon.selected_text(), None);
+}
+
+#[test]
+fn a_read_still_unanswered_at_the_end_of_the_budget_leaves_the_highlight_on_offer() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    d.h.advance(BUDGET);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    d.show_and_hide();
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 2);
+}
+
+#[test]
+fn text_that_came_too_late_leaves_the_highlight_on_offer() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    let [(id, deadline)] = d.reads()[..] else {
+        panic!("one read: {:?}", d.reads());
+    };
+    d.h.now = deadline;
+    d.answer(id, Some("too late"));
+    d.show_and_hide();
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 2);
+}
+
+#[test]
+fn a_source_too_slow_holds_back_one_open_only_though_it_says_so_after_the_open_gave_up() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    let [(id, _)] = d.reads()[..] else {
+        panic!("one read: {:?}", d.reads());
+    };
+    d.h.advance(BUDGET);
+    d.too_slow(id);
+    d.show_and_hide();
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle, ToFrontEnd::Toggle]);
+}
+
+#[test]
+fn after_a_source_was_too_slow_the_next_highlight_is_offered() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    d.h.advance(BUDGET);
+    let (id, _) = d.reads()[0];
+    d.too_slow(id);
+    d.show_and_hide();
+
+    d.open_on("hello", SECOND);
+
+    assert_eq!(d.reads().len(), 2);
+    assert_eq!(d.h.daemon.selected_text(), Some("hello"));
 }
 
 #[test]

@@ -7,6 +7,7 @@
 #[expect(dead_code, reason = "each test uses part of the harness")]
 mod harness;
 #[path = "support/selected.rs"]
+#[expect(dead_code, reason = "each test uses part of the desk")]
 mod selected;
 
 use std::path::PathBuf;
@@ -400,7 +401,7 @@ fn contributed_actions_never_reach_a_reading_even_of_kind_text() {
 }
 
 #[test]
-fn copy_on_the_plain_row_copies_the_text_and_uses_it_up() {
+fn copy_on_the_plain_row_copies_the_text_and_offers_it_again() {
     let mut d = desk("");
     d.open_on("bonjour", SECOND);
 
@@ -412,7 +413,7 @@ fn copy_on_the_plain_row_copies_the_text_and_uses_it_up() {
     );
     d.show_and_hide();
     d.toggle();
-    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.reads().len(), 2);
 }
 
 #[test]
@@ -501,7 +502,7 @@ fn a_front_end_gets_a_readings_texts_cut_to_a_kilobyte_and_its_extension_gets_th
 }
 
 #[test]
-fn running_a_reading_sends_it_to_its_extension_and_uses_the_text_up() {
+fn running_a_reading_sends_it_to_its_extension_and_offers_the_text_again() {
     let (mut d, exts) = calculator_desk(vec![], "");
     open_on_sum(&mut d, &exts[0]);
     exts[0].drain();
@@ -515,7 +516,37 @@ fn running_a_reading_sends_it_to_its_extension_and_uses_the_text_up() {
     assert_eq!(run, Some(("copy".to_owned(), "sum".to_owned())));
     d.show_and_hide();
     d.toggle();
-    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.reads().len(), 2);
+}
+
+#[test]
+fn a_reading_run_once_is_asked_for_shown_and_run_again_on_the_next_open() {
+    let (mut d, exts) = calculator_desk(vec![], "");
+    open_on_sum(&mut d, &exts[0]);
+    d.run("calculator", "sum", "calculator", "copy");
+    d.show_and_hide();
+    exts[0].drain();
+    d.menu.drain();
+
+    d.toggle();
+    let (id, _) = *d.reads().last().expect("the open reads the Selected text again");
+    d.answer(id, Some(SUM));
+    assert_eq!(sent_text(&exts[0]), [(id, SUM.to_owned())]);
+    d.readings(
+        &exts[0],
+        id,
+        vec![reading("calculator", "sum", "143,636", "maths", &["sum"])],
+    );
+    let got = d.got();
+    d.run("calculator", "sum", "calculator", "paste");
+
+    assert_eq!(got.last().map(String::as_str), Some("Toggle"), "{got:?}");
+    assert!(got[got.len() - 2].contains("143,636"), "{got:?}");
+    let run = exts[0].drain().into_iter().find_map(|message| match message {
+        ToExtension::RunAction { action, item, .. } => Some((action, item.id)),
+        _ => None,
+    });
+    assert_eq!(run, Some(("paste".to_owned(), "sum".to_owned())));
 }
 
 #[test]
@@ -661,7 +692,7 @@ fn readings_sent_after_done_are_dropped() {
 }
 
 #[test]
-fn a_contributed_action_on_the_plain_row_uses_the_text_up() {
+fn a_contributed_action_on_the_plain_row_offers_the_text_again() {
     let (mut d, _exts) = calculator_desk(
         vec![text_action("web-search", "search", "Search the Web", &["search"])],
         "",
@@ -672,7 +703,7 @@ fn a_contributed_action_on_the_plain_row_uses_the_text_up() {
 
     d.show_and_hide();
     d.toggle();
-    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.reads().len(), 2);
 }
 
 #[test]
