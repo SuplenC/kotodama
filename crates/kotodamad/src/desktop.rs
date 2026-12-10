@@ -30,6 +30,8 @@
 //! is noted as nothing. The text is read only when the Daemon asks, as a
 //! plain open finds a fresh change: through a pipe, until the source closes
 //! it, has written over `selected_text::MAX_BYTES`, or the deadline passes.
+//! An offer read in full, or past that size, that holds no Selected text is
+//! let go and its change forgotten, so later opens don't read it again.
 //!
 //! Keys wait `[desktop] settle_ms` after the menu closes before they go out. The window
 //! that gets the keyboard back may not take keys at once: `QtWayland` makes a
@@ -774,7 +776,8 @@ mod linux {
         }
 
         /// The text of the primary selection held, read until `deadline`;
-        /// `None` when nothing is held, or it is no Selected text.
+        /// `None` when nothing is held, or it is no Selected text, in which
+        /// case the offer is let go ([`Primary::forget`]).
         fn read(&mut self, deadline: Instant) -> Option<Text> {
             let (offer, mime) = self.state.primary.held.as_ref()?;
             let (pipe, write) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
@@ -789,13 +792,22 @@ mod linux {
             // close, or the read never ends.
             drop(write);
             self.queue.flush().ok()?;
-            match read_until(pipe, deadline) {
+            let text = match read_until(pipe, deadline) {
                 Ok(bytes) => Text::read(bytes),
                 Err(err) => {
                     log::debug!("no Selected text: {err}");
+                    // A slow source may answer in time on the next open, and
+                    // a failed poll or read says nothing of the offer.
+                    if !matches!(err, Unread::TooBig) {
+                        return None;
+                    }
                     None
                 }
+            };
+            if text.is_none() {
+                self.state.primary.forget();
             }
+            text
         }
     }
 
@@ -839,6 +851,18 @@ mod linux {
                     changes.note(now);
                 }
                 _ => changes.forget(),
+            }
+        }
+
+        /// The offer held was read in full, or past [`MAX_BYTES`], and holds
+        /// no Selected text. An offer's data never changes, so it is let go
+        /// and its change forgotten: later opens read nothing until the next
+        /// change. Changes are noted on this thread too, so the change
+        /// forgotten is the offer's own.
+        fn forget(&mut self) {
+            self.held = None;
+            if let Some(changes) = &self.changes {
+                changes.forget();
             }
         }
 
