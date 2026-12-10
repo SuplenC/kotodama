@@ -71,10 +71,11 @@ the text itself, then the usual rows.
   Enter.
 
 A highlight stays on offer until you highlight something else: after Enter or
-Esc, open the menu again and its rows come first again. `fresh_seconds = 30`
-offers it only for 30 seconds after the highlight. `[selected_text]` in the demo's config turns it
-off (`enabled = false`), keeps it from an Extension (`refused`), or changes
-what Enter does on the row for the text (`primary_action`).
+Esc, open the menu again and its rows come first again. `[selected_text]` in
+the demo's config turns it off (`enabled = false`), keeps it from an Extension
+(`refused`), changes what Enter does on the row for the text
+(`primary_action`), or offers it only for a while after the highlight
+(`fresh_seconds = 30`).
 
 ## Apps
 
