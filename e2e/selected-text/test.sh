@@ -2,9 +2,9 @@
 # The Selected text: what is highlighted in another window, on the primary
 # selection, is read as the menu opens plainly. The calculator's Reading of a
 # sum is the first row, the plain row for the text follows, and Enter copies
-# the result and closes the menu. A highlight is used once, one older than
-# `fresh_seconds` is offered no more, and Paste Result pastes the result into
-# the window the user came from.
+# the result and closes the menu. A highlight is offered again after an Action
+# ran on it, one older than `fresh_seconds` is offered no more, and Paste
+# Result pastes the result into the window the user came from.
 root=$(cd ../.. && pwd)
 target=$(cargo metadata --format-version 1 --no-deps --manifest-path "$root/Cargo.toml" | jq -r .target_directory)
 cargo build --quiet --manifest-path "$root/Cargo.toml" -p kotodamad -p kotodama -p kotodama-calculator \
@@ -126,12 +126,12 @@ if [ "$clipboard" != 143636 ]; then
     exit 1
 fi
 
-# The same highlight, still fresh, is used: the next open offers nothing.
+# The same highlight, still fresh, is offered again by the next open.
 mark=$(log_lines quickshell.log)
 open
-offers_nothing "$mark"
+wait_for_log quickshell.log "$offered" "$mark"
 if [ $(($(now) - highlighted)) -ge $((fresh * 1000000)) ]; then
-    echo "the highlight was older than fresh_seconds: the open tells nothing of its use" >&2
+    echo "the highlight was older than fresh_seconds: the open tells nothing of a run on it" >&2
     exit 1
 fi
 close
