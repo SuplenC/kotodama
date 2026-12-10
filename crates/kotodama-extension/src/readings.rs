@@ -163,8 +163,8 @@ impl Kept {
 
     /// What `action` does on the Reading `reading`, if it was kept and
     /// [`HOLD`] has not passed. Every Outcome is forgotten then, whether one
-    /// was found or not: once an Action runs on a Reading, the Daemon offers
-    /// that Selected text no more.
+    /// was found or not: each open sends the Selected text afresh, even one
+    /// an Action already ran on, to be read and kept again.
     pub fn take(&mut self, reading: &str, action: &str) -> Option<Outcome> {
         let now = self.shared.clock.now();
         let mut held = self.shared.lock();

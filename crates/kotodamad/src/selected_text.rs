@@ -6,9 +6,10 @@
 //! The desktop thread notes each change by its time alone, in [`Changes`],
 //! and reads the text only when asked. A plain open (`toggle` that opens,
 //! `open` with nothing asked) loads that time: no change within
-//! `fresh_seconds`, a change the menu made itself, or one already used ends
-//! it there. Otherwise [`SelectedText::read`] has the desktop read the text,
-//! and the open waits for it at most [`WAIT`].
+//! `fresh_seconds`, or a change the menu made itself, ends it there; one an
+//! Action already ran on is offered again while it is fresh. Otherwise
+//! [`SelectedText::read`] has the desktop read the text, and the open waits
+//! for it at most [`WAIT`].
 //!
 //! ```text
 //!   plain open ──fresh──▶ Reading ──text──▶ Held ──open over──▶ none
@@ -24,8 +25,7 @@
 //! waits ends it.
 //!
 //! The search side reads the text of this open through
-//! [`SelectedText::text`], and marks it used through
-//! [`SelectedText::used`] once an Action runs on it.
+//! [`SelectedText::text`].
 //!
 //! ```toml
 //! [selected_text]
@@ -258,17 +258,15 @@ impl fmt::Debug for Text {
 #[derive(Debug)]
 enum Open {
     None,
-    /// The desktop reads the change noted at `change`, and the open waits
-    /// for it until `deadline`.
+    /// The desktop reads the text, and the open waits for it until
+    /// `deadline`.
     Reading {
         id: u64,
-        change: Instant,
         deadline: Instant,
     },
     /// Read, for this open.
     Held {
         text: Text,
-        change: Instant,
     },
 }
 
@@ -277,9 +275,9 @@ enum Open {
 #[derive(Debug)]
 pub struct SelectedText {
     changes: Arc<Changes>,
-    /// The latest change that is never offered: used, or highlighted in the
-    /// menu. A change at or before it is spent.
-    spent: Option<Instant>,
+    /// The latest change highlighted in one of the menus. A change at or
+    /// before it is the menus' own and never offered.
+    menus_own: Option<Instant>,
     open: Open,
     /// Names each read, so an answer to an earlier one is dropped.
     next_id: u64,
@@ -291,7 +289,7 @@ impl SelectedText {
     pub fn new(changes: Arc<Changes>) -> Self {
         SelectedText {
             changes,
-            spent: None,
+            menus_own: None,
             open: Open::None,
             next_id: 1,
         }
@@ -304,24 +302,24 @@ impl SelectedText {
     }
 
     /// The change a plain open at `now` reads, if any: noted within `fresh`,
-    /// neither used nor highlighted in a menu, and not noted since one of the
-    /// menus showing at `now` was shown (`showing`, when each was).
+    /// not highlighted in a menu, and not noted since one of the menus
+    /// showing at `now` was shown (`showing`, when each was).
     pub fn fresh(&self, now: Instant, fresh: Duration, showing: impl IntoIterator<Item = Instant>) -> Option<Instant> {
         let change = self.changes.last()?;
-        if now.saturating_duration_since(change) > fresh || self.spent.is_some_and(|spent| change <= spent) {
+        if now.saturating_duration_since(change) > fresh || self.menus_own.is_some_and(|own| change <= own) {
             return None;
         }
         showing.into_iter().all(|shown| change < shown).then_some(change)
     }
 
-    /// Starts reading `change` at `now`, in place of any text read before:
+    /// Starts reading the text at `now`, in place of any text read before:
     /// the read's id, for the desktop's answer, and when the open stops
     /// waiting for it.
-    pub fn read(&mut self, change: Instant, now: Instant) -> (u64, Instant) {
+    pub fn read(&mut self, now: Instant) -> (u64, Instant) {
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + WAIT;
-        self.open = Open::Reading { id, change, deadline };
+        self.open = Open::Reading { id, deadline };
         (id, deadline)
     }
 
@@ -346,19 +344,14 @@ impl SelectedText {
     /// the deadline ends the read without its text, as the deadline would
     /// have had the Daemon woken for it first.
     pub fn arrived(&mut self, id: u64, text: Option<Text>, now: Instant) -> bool {
-        let Open::Reading {
-            id: awaited,
-            change,
-            deadline,
-        } = self.open
-        else {
+        let Open::Reading { id: awaited, deadline } = self.open else {
             return false;
         };
         if id != awaited {
             return false;
         }
         self.open = match text {
-            Some(text) if now < deadline => Open::Held { text, change },
+            Some(text) if now < deadline => Open::Held { text },
             _ => Open::None,
         };
         true
@@ -380,7 +373,7 @@ impl SelectedText {
         if let Some(change) = self.changes.last()
             && change >= shown
         {
-            self.spend(change);
+            self.menus_own = Some(self.menus_own.map_or(change, |own| own.max(change)));
         }
     }
 
@@ -396,16 +389,8 @@ impl SelectedText {
     #[must_use]
     pub fn text(&self) -> Option<&str> {
         match &self.open {
-            Open::Held { text, .. } => Some(text.as_str()),
+            Open::Held { text } => Some(text.as_str()),
             _ => None,
-        }
-    }
-
-    /// An Action ran on the Selected text of this open: its change isn't
-    /// offered again, though the text stays until the open is over.
-    pub fn used(&mut self) {
-        if let Open::Held { change, .. } = self.open {
-            self.spend(change);
         }
     }
 
@@ -413,10 +398,6 @@ impl SelectedText {
     pub fn off(&mut self) {
         self.open = Open::None;
         self.changes.forget();
-    }
-
-    fn spend(&mut self, change: Instant) {
-        self.spent = Some(self.spent.map_or(change, |spent| spent.max(change)));
     }
 }
 

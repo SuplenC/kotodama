@@ -348,7 +348,6 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             // The History learns which sort was picked among those on offer,
             // and nothing of the text or of what was read from it.
             Some(n) => {
-                self.selected.used();
                 let when = self.when(now);
                 let picked = self.readings.history_id(n);
                 let change = picked.map(|id| self.history.touch(OWN, &id, when));
@@ -372,8 +371,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
 
     /// Runs `action` on the plain row, on the whole Selected text: its own
     /// Copy, or a Contributed action on `text` of an Extension the user
-    /// didn't refuse the text. Either uses the text up, and the History
-    /// keeps nothing of it.
+    /// didn't refuse the text. The History keeps nothing of it.
     fn run_on_plain_row(
         &mut self,
         front_end: FrontEndId,
@@ -395,7 +393,6 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
         if action.extension == OWN && action.id == COPY {
             let copied = Clipboard::Text(text.to_owned());
             self.copy(copied);
-            self.selected.used();
             return Ok(());
         }
         let mut item = plain.item().clone();
@@ -439,7 +436,6 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             return Err(format!("{} stopped answering", ext.name()));
         }
         self.invocations.insert(invocation, (front_end, target));
-        self.selected.used();
         Ok(())
     }
 
