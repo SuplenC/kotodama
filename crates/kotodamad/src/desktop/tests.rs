@@ -221,6 +221,37 @@ mod primary_selection {
     }
 
     #[test]
+    fn a_compositor_that_comes_back_without_data_control_forgets_the_highlight() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let (compositor, _wayland, _events, changes, _) = highlighted_on(&socket);
+
+        drop(compositor);
+        let compositor = Compositor::start_without_data_control(socket);
+
+        let until = Instant::now() + PATIENCE;
+        while compositor.clients() == 0 || changes.last().is_some() {
+            assert!(Instant::now() < until, "the change was kept");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_read_that_finds_nothing_held_forgets_the_change() {
+        let mut desk = watching(None);
+        // Answered once the bind's announcement of nothing standing is
+        // handled, which would forget the change by itself.
+        desk.read(1);
+        desk.changes.note(Instant::now());
+
+        let (text, _) = desk.read(2);
+
+        assert_eq!(text, None);
+        assert_eq!(desk.changes.last(), None);
+    }
+
+    #[test]
     fn a_highlight_gone_when_the_compositor_comes_back_stays_forgotten() {
         let _alone = watch_alone();
         let dir = tempfile::tempdir().unwrap();
