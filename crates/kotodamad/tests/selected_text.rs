@@ -127,15 +127,14 @@ fn a_toggle_opens_the_menu_again_once_it_hid() {
 }
 
 #[test]
-fn the_text_is_offered_for_thirty_seconds_after_the_change() {
+fn by_default_a_highlight_days_old_is_still_offered() {
     let mut d = desk("");
     d.highlight();
 
-    d.h.advance(31 * SECOND);
+    d.h.advance(Duration::from_secs(40 * 24 * 60 * 60));
     d.toggle();
 
-    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
-    assert_eq!(d.reads(), []);
+    assert_eq!(d.reads().len(), 1);
 }
 
 #[test]
@@ -145,8 +144,23 @@ fn fresh_seconds_sets_how_long() {
 
     d.h.advance(59 * SECOND);
     d.toggle();
+    d.h.advance(2 * SECOND);
+    d.toggle();
+    d.toggle();
 
     assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn past_fresh_seconds_the_menu_opens_at_once_and_reads_nothing() {
+    let mut d = desk("[selected_text]\nfresh_seconds = 30");
+    d.highlight();
+
+    d.h.advance(31 * SECOND);
+    d.toggle();
+
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+    assert_eq!(d.reads(), []);
 }
 
 #[test]
