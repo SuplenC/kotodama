@@ -70,9 +70,8 @@ the text itself, then the usual rows.
   Search the Web, Translate and Define; typing `translate` puts Translate on
   Enter.
 
-A highlight is used once: after Enter, open the menu again and it shows the
-usual rows until you highlight something new. Esc keeps it on offer, for 30
-seconds after the highlight. `[selected_text]` in the demo's config turns it
+A highlight stays on offer for 30 seconds: after Enter or Esc, open the menu
+again within that time and its rows come first again. `[selected_text]` in the demo's config turns it
 off (`enabled = false`), keeps it from an Extension (`refused`), or changes
 what Enter does on the row for the text (`primary_action`).
 

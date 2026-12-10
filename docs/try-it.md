@@ -255,7 +255,7 @@ Some need extras: the shell example Extension for the Views checks (link `exampl
 - [ ] Highlight `{"a":[1,2]}`: the Text tools Reading pretty-prints it (see [Text tools](#text-tools)).
 - [ ] Highlight a few plain words: only the plain row, whose Enter searches the web; Ctrl+K holds Copy, Translate, Define and the transforms, and typing `translate` puts Translate on Enter.
 - [ ] Highlight the same text from Firefox, foot and with the keyboard (Shift+arrows): each offers it, and switching windows without highlighting again doesn't make an old highlight fresh.
-- [ ] Used once: after Enter on a row, opening the menu again shows the usual rows; after Esc, the Readings are still there.
+- [ ] Offered again: after Enter on a row, and after Esc, opening the menu again within 30 seconds of the highlight shows its rows again, and Enter on a Reading runs again.
 - [ ] Waiting 30 seconds after a highlight, the menu opens as usual.
 - [ ] Text highlighted in the menu's own search box isn't offered the next time it opens.
 - [ ] `[selected_text] enabled = false`: no rows for highlighted text, and `kotodama check` says `Selected text: off`; `refused = ["web-search"]` leaves out its Readings and its Actions on the plain row, and `kotodama check` lists it as refused.
