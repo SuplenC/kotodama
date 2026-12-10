@@ -24,10 +24,12 @@
 //!
 //! While watched, each change of the primary selection is noted by its time
 //! alone, in `selected_text::Changes`, and its offer is held unread, the one
-//! before it destroyed. What stood when data-control was bound is no change:
-//! the compositor announces it to every client that binds, and it may be
-//! hours old. An offer that a password manager marked, or that has no text,
-//! is noted as nothing. The text is read only when the Daemon asks, as a
+//! before it destroyed. What stands when data-control is bound, which the
+//! compositor announces to every client that binds, is held too: after the
+//! compositor came back it keeps the time noted before, and with nothing
+//! noted before its time is unknown, so the Daemon offers it only with no
+//! `fresh_seconds`. An offer that a password manager marked, or that has no
+//! text, is noted as nothing. The text is read only when the Daemon asks, as a
 //! plain open finds a fresh change: through a pipe, until the source closes
 //! it, has written over `selected_text::MAX_BYTES`, or the deadline passes.
 //! An offer read in full, or past that size, that holds no Selected text is
@@ -642,10 +644,6 @@ mod linux {
                 .map(|manager| manager.create_virtual_keyboard(&seat, &qh, ()))
                 .map_err(|err| format!("the compositor has no virtual keyboards: {err}"));
             let data = DataControl::bind(&globals, &seat, &qh);
-            if let Some(changes) = &watching {
-                // Whatever was held belonged to a connection that is gone.
-                changes.forget();
-            }
             let mut state = State {
                 primary: Primary {
                     changes: watching,
@@ -654,9 +652,8 @@ mod linux {
                 },
             };
             queue.roundtrip(&mut state).map_err(|err| err.to_string())?;
-            // A highlight counts as a change only from here on: what stood
-            // at the bind is none. The line tells when that is, and nothing
-            // of the text.
+            // What stood at the bind is held (`Primary::announced`). The
+            // line tells when following starts, and nothing of the text.
             if state.primary.changes.is_some()
                 && let Ok(data) = &data
                 && data.follows_primary()
@@ -837,7 +834,12 @@ mod linux {
 
     impl Primary {
         /// The primary selection changed to `offer`, offered as `mimes`, or
-        /// was cleared, at `now`.
+        /// was cleared, at `now`. The first announcement on a connection is
+        /// of what stands at the bind: after the compositor came back, a
+        /// selection still standing keeps the time noted before the
+        /// connection was lost, as the same highlight most likely stands;
+        /// with nothing noted before, its time is unknown
+        /// ([`Changes::note_standing`]).
         fn announced(&mut self, offer: Option<PrimaryOffer>, mimes: &[String], now: Instant) {
             self.held = None;
             let standing = !std::mem::replace(&mut self.bound, true);
@@ -846,9 +848,13 @@ mod linux {
             };
             let text = mime::text(mimes.iter().map(String::as_str));
             match (offer, text) {
-                (Some(offer), Some(mime)) if !standing => {
+                (Some(offer), Some(mime)) => {
                     self.held = Some((offer, mime));
-                    changes.note(now);
+                    if !standing {
+                        changes.note(now);
+                    } else if changes.last().is_none() {
+                        changes.note_standing();
+                    }
                 }
                 _ => changes.forget(),
             }

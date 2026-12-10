@@ -116,6 +116,19 @@ fn with_no_limit_a_change_of_any_age_is_fresh() {
 }
 
 #[test]
+fn a_selection_of_unknown_age_is_offered_only_with_no_limit_and_never_as_the_menus_own() {
+    let start = Instant::now();
+    let (changes, selected) = state(start);
+
+    changes.note_standing();
+
+    assert_eq!(selected.fresh(start + SECOND, None, [start + SECOND]), Some(start));
+    assert_eq!(selected.fresh(start, THIRTY, []), None);
+    changes.note(start);
+    assert_eq!(selected.fresh(start, THIRTY, []), Some(start + Duration::from_nanos(1)));
+}
+
+#[test]
 fn a_change_noted_while_a_menu_shows_is_the_menus_own() {
     let start = Instant::now();
     let (changes, selected) = state(start);

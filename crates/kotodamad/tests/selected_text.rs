@@ -152,6 +152,31 @@ fn fresh_seconds_sets_how_long() {
 }
 
 #[test]
+fn by_default_a_selection_standing_when_it_began_to_be_followed_is_offered() {
+    let mut d = desk("");
+    d.changes()
+        .expect("the desktop watches the primary selection")
+        .note_standing();
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
+}
+
+#[test]
+fn with_fresh_seconds_a_selection_of_unknown_age_is_not_offered() {
+    let mut d = desk("[selected_text]\nfresh_seconds = 3600");
+    d.changes()
+        .expect("the desktop watches the primary selection")
+        .note_standing();
+
+    d.toggle();
+
+    assert_eq!(d.reads(), []);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle]);
+}
+
+#[test]
 fn past_fresh_seconds_the_menu_opens_at_once_and_reads_nothing() {
     let mut d = desk("[selected_text]\nfresh_seconds = 30");
     d.highlight();

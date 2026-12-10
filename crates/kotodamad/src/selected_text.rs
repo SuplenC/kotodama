@@ -180,8 +180,10 @@ fn action(value: &Value) -> Option<ActionRef> {
 /// Selected text, as the desktop thread notes it and the Daemon reads it:
 /// nanoseconds on the Daemon's monotonic clock, from `epoch`, exact so a
 /// change just after a menu showed is never taken for one before it; 0 for
-/// nothing usable. One atomic, so the desktop thread never wakes the Daemon
-/// for a change, and an open learns of one with a single load.
+/// nothing usable, and [`STANDING`] for a selection that stood when the
+/// desktop began to follow it, whose time is unknown. One atomic, so the
+/// desktop thread never wakes the Daemon for a change, and an open learns of
+/// one with a single load.
 #[derive(Debug)]
 pub struct Changes {
     epoch: Instant,
@@ -201,10 +203,25 @@ impl Changes {
     /// The primary selection changed into something that may be text, at
     /// `at`.
     pub fn note(&self, at: Instant) {
-        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(u64::MAX);
+        let ns = u64::try_from(at.saturating_duration_since(self.epoch).as_nanos()).unwrap_or(STANDING - 1);
         // 0 stands for nothing: a change at the very start is noted a
         // nanosecond late.
         self.at.store(ns.max(1), Ordering::Relaxed);
+    }
+
+    /// The primary selection stood, as something that may be text, when the
+    /// desktop began to follow it, and nothing was noted before: it changed
+    /// at some time before it was followed. It reads back as `epoch`, which
+    /// no change [`Changes::note`] notes does.
+    pub fn note_standing(&self) {
+        self.at.store(STANDING, Ordering::Relaxed);
+    }
+
+    /// Whether `change`, as [`Changes::last`] gave it, is a selection that
+    /// stood when it began to be followed, of an age nobody knows.
+    #[must_use]
+    pub fn age_unknown(&self, change: Instant) -> bool {
+        change == self.epoch
     }
 
     /// The primary selection holds nothing that can be Selected text.
@@ -217,10 +234,15 @@ impl Changes {
     pub fn last(&self) -> Option<Instant> {
         match self.at.load(Ordering::Relaxed) {
             0 => None,
+            STANDING => Some(self.epoch),
             ns => Some(self.epoch + Duration::from_nanos(ns)),
         }
     }
 }
+
+/// What [`Changes`] holds for a selection that stood when it began to be
+/// followed: no real change is noted 584 years after the Daemon starts.
+const STANDING: u64 = u64::MAX;
 
 /// The Selected text as read: never empty or only whitespace, at most
 /// [`MAX_BYTES`]. Its `Debug` prints `<redacted>`, and it has no
@@ -304,9 +326,10 @@ impl SelectedText {
     }
 
     /// The change a plain open at `now` reads, if any: noted within `fresh`
-    /// (with `None`, however long ago), not highlighted in a menu, and not
-    /// noted since one of the menus showing at `now` was shown (`showing`,
-    /// when each was).
+    /// (with `None`, however long ago, a selection of unknown age included),
+    /// never offered for another reason, and not noted since one of the
+    /// menus showing at `now` was shown (`showing`, when each was). A
+    /// selection of unknown age is never shown to be within `fresh`.
     pub fn fresh(
         &self,
         now: Instant,
@@ -314,7 +337,8 @@ impl SelectedText {
         showing: impl IntoIterator<Item = Instant>,
     ) -> Option<Instant> {
         let change = self.changes.last()?;
-        let stale = fresh.is_some_and(|fresh| now.saturating_duration_since(change) > fresh);
+        let stale = fresh
+            .is_some_and(|fresh| self.changes.age_unknown(change) || now.saturating_duration_since(change) > fresh);
         if stale || self.never_offered.is_some_and(|never| change <= never) {
             return None;
         }
