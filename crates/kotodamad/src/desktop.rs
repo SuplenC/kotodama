@@ -257,7 +257,11 @@ impl Desktop for Wayland {
 
     fn read_selection(&mut self, id: u64, deadline: Instant) {
         if !self.send(linux::Request::Read { id, deadline }) {
-            let _ = self.events.send(Event::SelectedText { id, text: None });
+            let _ = self.events.send(Event::SelectedText {
+                id,
+                text: None,
+                too_slow: false,
+            });
         }
     }
 }
@@ -585,8 +589,11 @@ mod linux {
                 }
                 Request::Read { id, deadline } => {
                     self.take_waited();
-                    let text = self.client.as_mut().and_then(|client| client.read(deadline));
-                    let _ = self.events.send(Event::SelectedText { id, text });
+                    let (text, too_slow) = self
+                        .client
+                        .as_mut()
+                        .map_or((None, false), |client| client.read(deadline));
+                    let _ = self.events.send(Event::SelectedText { id, text, too_slow });
                 }
             }
         }
@@ -772,39 +779,48 @@ mod linux {
                 .map_err(|err| Failed::Lost(err.to_string()))
         }
 
-        /// The text of the primary selection held, read until `deadline`;
-        /// `None` when nothing is held, or it is no Selected text, in which
-        /// case the offer is let go ([`Primary::forget`]).
-        fn read(&mut self, deadline: Instant) -> Option<Text> {
-            let (offer, mime) = self.state.primary.held.as_ref()?;
+        /// The text of the primary selection held, read until `deadline`,
+        /// and whether the source took the read and ran out of time. No text
+        /// when nothing is held, when the deadline passed before the read
+        /// could start, or when the offer holds no Selected text, in which
+        /// case it is let go ([`Primary::forget`]).
+        fn read(&mut self, deadline: Instant) -> (Option<Text>, bool) {
+            let Some((offer, mime)) = self.state.primary.held.as_ref() else {
+                return (None, false);
+            };
+            if deadline <= Instant::now() {
+                return (None, false);
+            }
             let (pipe, write) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
                 Ok(pipe) => pipe,
                 Err(err) => {
                     log::warn!("no pipe to read the primary selection through: {err}");
-                    return None;
+                    return (None, false);
                 }
             };
             offer.receive((*mime).to_owned(), &write);
             // The request carries its own copy of the write end; ours must
             // close, or the read never ends.
             drop(write);
-            self.queue.flush().ok()?;
+            if self.queue.flush().is_err() {
+                return (None, false);
+            }
             let text = match read_until(pipe, deadline) {
                 Ok(bytes) => Text::read(bytes),
                 Err(err) => {
                     log::debug!("no Selected text: {err}");
-                    // A slow source may answer in time on the next open, and
-                    // a failed poll or read says nothing of the offer.
-                    if !matches!(err, Unread::TooBig) {
-                        return None;
+                    match err {
+                        Unread::TooSlow => return (None, true),
+                        // A failed poll or read says nothing of the offer.
+                        Unread::Io(_) => return (None, false),
+                        Unread::TooBig => None,
                     }
-                    None
                 }
             };
             if text.is_none() {
                 self.state.primary.forget();
             }
-            text
+            (text, false)
         }
     }
 

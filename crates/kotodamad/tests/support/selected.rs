@@ -137,7 +137,20 @@ impl Desk {
     /// The desktop answers the read `id` with `text`.
     pub fn answer(&mut self, id: u64, text: Option<&str>) {
         let text = text.and_then(|text| Text::read(text.as_bytes().to_vec()));
-        self.h.event(Event::SelectedText { id, text });
+        self.h.event(Event::SelectedText {
+            id,
+            text,
+            too_slow: false,
+        });
+    }
+
+    /// The desktop says the source took the read `id` and ran out of time.
+    pub fn too_slow(&mut self, id: u64) {
+        self.h.event(Event::SelectedText {
+            id,
+            text: None,
+            too_slow: true,
+        });
     }
 
     pub fn toggle(&mut self) {

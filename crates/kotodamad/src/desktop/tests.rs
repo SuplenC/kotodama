@@ -146,7 +146,7 @@ mod primary_selection {
             let asked = Instant::now();
             self.wayland.read_selection(id, asked + WAIT);
             match self.events.recv_timeout(PATIENCE).expect("the desktop thread answers") {
-                Event::SelectedText { id: answered, text } => {
+                Event::SelectedText { id: answered, text, .. } => {
                     assert_eq!(answered, id);
                     (text.map(|text| text.as_str().to_owned()), asked.elapsed())
                 }

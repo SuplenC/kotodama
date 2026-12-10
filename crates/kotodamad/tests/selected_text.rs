@@ -279,11 +279,31 @@ fn text_that_came_too_late_leaves_the_highlight_on_offer() {
 }
 
 #[test]
-fn after_a_read_ran_out_of_time_the_next_highlight_is_offered() {
+fn a_source_too_slow_holds_back_one_open_only_though_it_says_so_after_the_open_gave_up() {
+    let mut d = desk("");
+    d.highlight();
+    d.toggle();
+    let [(id, _)] = d.reads()[..] else {
+        panic!("one read: {:?}", d.reads());
+    };
+    d.h.advance(BUDGET);
+    d.too_slow(id);
+    d.show_and_hide();
+
+    d.toggle();
+
+    assert_eq!(d.reads().len(), 1);
+    assert_eq!(d.asked(), [ToFrontEnd::Toggle, ToFrontEnd::Toggle]);
+}
+
+#[test]
+fn after_a_source_was_too_slow_the_next_highlight_is_offered() {
     let mut d = desk("");
     d.highlight();
     d.toggle();
     d.h.advance(BUDGET);
+    let (id, _) = d.reads()[0];
+    d.too_slow(id);
     d.show_and_hide();
 
     d.open_on("hello", SECOND);

@@ -7,7 +7,7 @@
 //! and reads the text only when asked. A plain open (`toggle` that opens,
 //! `open` with nothing asked) loads that time: no change, one older than
 //! `fresh_seconds` where that is set, a change the menu made itself, or one
-//! whose read ran out of time ends it there. Otherwise
+//! whose source took a read and ran out of time ends it there. Otherwise
 //! [`SelectedText::read`] has the desktop read the text, and the open waits
 //! for it at most [`WAIT`]. A change is read on every plain open that finds
 //! it, until the next one, whatever ran on its rows.
@@ -15,8 +15,7 @@
 //! ```text
 //!   plain open ──fresh──▶ Reading ──text──▶ Held ──open over──▶ none
 //!                            │
-//!                            └──deadline──▶ none (the open goes on; the change
-//!                                                 is never read again)
+//!                            └──deadline──▶ none (the open goes on)
 //! ```
 //!
 //! The open is over once the menu it was read for hides, closes or goes
@@ -279,11 +278,10 @@ impl fmt::Debug for Text {
 #[derive(Debug)]
 enum Open {
     None,
-    /// The desktop reads the change noted at `change`, and the open waits
-    /// for it until `deadline`.
+    /// The desktop reads the text, and the open waits for it until
+    /// `deadline`.
     Reading {
         id: u64,
-        change: Instant,
         deadline: Instant,
     },
     /// Read, for this open.
@@ -298,10 +296,15 @@ enum Open {
 pub struct SelectedText {
     changes: Arc<Changes>,
     /// The latest change that is never offered: one highlighted in one of
-    /// the menus, which is the menus' own, or one whose read ran out of
-    /// time, so that a source that never answers holds back one open, not
-    /// every one. A change at or before it is never offered.
+    /// the menus, which is the menus' own, or one whose source took the
+    /// read and ran out of time, so that a source that never answers holds
+    /// back one open, not every one. A change at or before it is never
+    /// offered.
     never_offered: Option<Instant>,
+    /// The latest read asked, by its id, and the change it reads: kept past
+    /// its open, as the desktop says whether the source was too slow even
+    /// after the open stopped waiting.
+    asked: Option<(u64, Instant)>,
     open: Open,
     /// Names each read, so an answer to an earlier one is dropped.
     next_id: u64,
@@ -314,6 +317,7 @@ impl SelectedText {
         SelectedText {
             changes,
             never_offered: None,
+            asked: None,
             open: Open::None,
             next_id: 1,
         }
@@ -352,7 +356,8 @@ impl SelectedText {
         let id = self.next_id;
         self.next_id += 1;
         let deadline = now + WAIT;
-        self.open = Open::Reading { id, change, deadline };
+        self.asked = Some((id, change));
+        self.open = Open::Reading { id, deadline };
         (id, deadline)
     }
 
@@ -372,48 +377,42 @@ impl SelectedText {
     }
 
     /// The desktop's answer to the read `id`, arriving at `now`: the text,
-    /// or `None` when there was none. Returns whether it ended the read the
-    /// open waits for. An answer to another read is dropped; one at or past
-    /// the deadline ends the read without its text, and its change is never
-    /// offered, as the deadline would have had the Daemon woken for it
-    /// first.
-    pub fn arrived(&mut self, id: u64, text: Option<Text>, now: Instant) -> bool {
-        let Open::Reading {
-            id: awaited,
-            change,
-            deadline,
-        } = self.open
-        else {
+    /// or `None` when there was none, and whether the source took the read
+    /// and ran out of time (`too_slow`), which makes that change never
+    /// offered, even once its open is over. Returns whether it ended the
+    /// read the open waits for. An answer to another read is dropped; one at
+    /// or past the deadline ends the read without its text, as the deadline
+    /// would have had the Daemon woken for it first.
+    pub fn arrived(&mut self, id: u64, text: Option<Text>, too_slow: bool, now: Instant) -> bool {
+        if too_slow
+            && let Some((asked, change)) = self.asked
+            && asked == id
+        {
+            self.never_offer(change);
+        }
+        let Open::Reading { id: awaited, deadline } = self.open else {
             return false;
         };
         if id != awaited {
             return false;
         }
-        if now >= deadline {
-            self.open = Open::None;
-            self.never_offer(change);
-            return true;
-        }
         self.open = match text {
-            Some(text) => Open::Held { text },
-            None => Open::None,
+            Some(text) if now < deadline => Open::Held { text },
+            _ => Open::None,
         };
         true
     }
 
-    /// Gives up a read whose deadline is past at `now`: the source was too
-    /// slow, and the open goes on without the text. Its change is never
-    /// offered. Returns whether it did.
+    /// Gives up a read whose deadline is past at `now`, and the open goes
+    /// on without the text. Its change stays on offer: the desktop thread
+    /// may not have started the read, busy typing or pasting, and says so
+    /// when the source itself was too slow. Returns whether it did.
     pub fn expire(&mut self, now: Instant) -> bool {
-        let Open::Reading { change, deadline, .. } = self.open else {
-            return false;
-        };
-        if deadline > now {
-            return false;
+        if self.deadline().is_some_and(|deadline| deadline <= now) {
+            self.open = Open::None;
+            return true;
         }
-        self.open = Open::None;
-        self.never_offer(change);
-        true
+        false
     }
 
     /// A menu hid that showed since `shown`: a change noted since was
@@ -450,6 +449,7 @@ impl SelectedText {
     /// The switch is off: nothing is read, held or noted.
     pub fn off(&mut self) {
         self.open = Open::None;
+        self.asked = None;
         self.changes.forget();
     }
 }
