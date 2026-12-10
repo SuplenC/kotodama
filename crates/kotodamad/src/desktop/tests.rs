@@ -340,6 +340,19 @@ mod primary_selection {
     }
 
     #[test]
+    fn a_source_left_only_the_end_of_the_wait_is_not_called_slow() {
+        let mut desk = watching(None);
+        desk.compositor
+            .set_primary(Source::new(TEXT, "slow").after(Duration::from_secs(2)));
+        let noted = desk.wait_for_change();
+
+        let (text, too_slow, _) = desk.read_by(1, Instant::now() + WAIT / 3);
+
+        assert_eq!((text, too_slow), (None, false));
+        assert_eq!(desk.changes.last(), Some(noted));
+    }
+
+    #[test]
     fn a_read_whose_deadline_passed_before_it_started_never_asks_the_source_nor_calls_it_slow() {
         let mut desk = watching(None);
         desk.compositor.set_primary(Source::new(TEXT, "hello"));
