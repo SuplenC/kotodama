@@ -337,6 +337,7 @@ mod linux {
     use crate::selected_text::Changes;
     use crate::selected_text::MAX_BYTES;
     use crate::selected_text::Text;
+    use crate::selected_text::WAIT;
 
     /// What the Daemon asks of the thread.
     pub enum Request {
@@ -787,7 +788,8 @@ mod linux {
         }
 
         /// The text of the primary selection held, read until `deadline`,
-        /// and whether the source took the read and ran out of time. No text
+        /// and whether the source took the read and ran out of time, having
+        /// had at least half an open's wait for it. No text
         /// when nothing is held, when the deadline passed before the read
         /// could start, or when the offer holds no Selected text, in which
         /// case it is let go ([`Primary::forget`]).
@@ -798,7 +800,11 @@ mod linux {
                 self.state.primary.forget();
                 return (None, false);
             };
-            if deadline <= Instant::now() {
+            // A source is slow only if it had a fair share of the wait: one
+            // asked late, as after this thread typed or pasted for an Action,
+            // would lose its highlight for the thread's own delay.
+            let given = deadline.saturating_duration_since(Instant::now());
+            if given.is_zero() {
                 return (None, false);
             }
             let (pipe, write) = match rustix::pipe::pipe_with(PipeFlags::CLOEXEC) {
@@ -820,7 +826,7 @@ mod linux {
                 Err(err) => {
                     log::debug!("no Selected text: {err}");
                     match err {
-                        Unread::TooSlow => return (None, true),
+                        Unread::TooSlow => return (None, given >= WAIT / 2),
                         // A failed poll or read says nothing of the offer.
                         Unread::Io(_) => return (None, false),
                         Unread::TooBig => None,
