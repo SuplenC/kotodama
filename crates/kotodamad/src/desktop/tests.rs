@@ -75,6 +75,7 @@ mod primary_selection {
     use crate::daemon::Output;
     use crate::selected_text::Changes;
     use crate::selected_text::MAX_BYTES;
+    use crate::selected_text::Text;
     use crate::selected_text::WAIT;
 
     const PATIENCE: Duration = Duration::from_secs(5);
@@ -155,13 +156,74 @@ mod primary_selection {
     }
 
     #[test]
-    fn the_primary_selection_standing_when_data_control_binds_is_no_change() {
-        let desk = watching(Some(Source::new(TEXT, "hours old")));
+    fn a_primary_selection_standing_when_data_control_first_binds_is_held_unread() {
+        let mut desk = watching(Some(Source::new(TEXT, "hours old")));
 
-        desk.compositor.wait_for_destroyed(1);
-
-        assert_eq!(desk.changes.last(), None);
+        desk.wait_for_change();
         assert_eq!(desk.compositor.receives(), Vec::<String>::new());
+
+        assert_eq!(desk.read(1).0.as_deref(), Some("hours old"));
+    }
+
+    /// A desktop thread watching a faked compositor on `socket` that it has
+    /// bound, with the primary selection highlighted and noted: the
+    /// desktop, the answers to its reads, where it notes changes and when
+    /// it noted that one.
+    fn highlighted_on(socket: &std::path::Path) -> (Compositor, Wayland, Receiver<Event>, Arc<Changes>, Instant) {
+        let compositor = Compositor::start(socket.to_owned());
+        let (events_tx, events) = mpsc::channel();
+        let mut wayland = Wayland::on(compositor.display(), events_tx);
+        let changes = Arc::new(Changes::new(Instant::now()));
+        wayland.watch_selection(Some(Arc::clone(&changes)));
+        compositor.wait_for_devices(1);
+        compositor.set_primary(Source::new(TEXT, "hello"));
+        let until = Instant::now() + PATIENCE;
+        let noted = loop {
+            if let Some(at) = changes.last() {
+                break at;
+            }
+            assert!(Instant::now() < until, "no change was noted");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        (compositor, wayland, events, changes, noted)
+    }
+
+    #[test]
+    fn a_highlight_standing_after_the_compositor_comes_back_keeps_its_time() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let (compositor, mut wayland, events, changes, noted) = highlighted_on(&socket);
+
+        drop(compositor);
+        let compositor = Compositor::start_with_primary(socket, Source::new(TEXT, "hello"));
+        compositor.wait_for_devices(1);
+        wayland.read_selection(1, Instant::now() + WAIT);
+        let answer = events.recv_timeout(PATIENCE).expect("the desktop thread answers");
+
+        let Event::SelectedText { text, .. } = answer else {
+            panic!("not an answer: {answer:?}");
+        };
+        assert_eq!(text.as_ref().map(Text::as_str), Some("hello"));
+        assert_eq!(changes.last(), Some(noted));
+    }
+
+    #[test]
+    fn a_highlight_gone_when_the_compositor_comes_back_is_forgotten() {
+        let _alone = watch_alone();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("wayland-test");
+        let (compositor, _wayland, _events, changes, _) = highlighted_on(&socket);
+
+        drop(compositor);
+        let compositor = Compositor::start(socket);
+        compositor.wait_for_devices(1);
+
+        let until = Instant::now() + PATIENCE;
+        while changes.last().is_some() {
+            assert!(Instant::now() < until, "the change was kept");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]
