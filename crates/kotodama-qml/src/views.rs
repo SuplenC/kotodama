@@ -113,13 +113,17 @@ impl Open {
             _ => Vec::new(),
         };
         let errors = vec![String::new(); values.len()];
+        let filter = match &view.content {
+            ViewContent::List { filter, .. } => filter.clone(),
+            _ => String::new(),
+        };
         Open {
             extension,
             view,
             values,
             errors,
             contributed: shared(contributed),
-            filter: String::new(),
+            filter,
             matches: None,
             pending: None,
         }
@@ -275,7 +279,7 @@ impl Views {
     }
 
     /// Puts a View on top. One already open with the same id moves to the top
-    /// in its new form, its filter cleared.
+    /// in its new form, its filter the text the new form opens with.
     pub fn push(&mut self, extension: String, view: View, contributed: Contributed) {
         self.stack.retain(|open| !open.is(&extension, &view.id));
         self.stack.push(Open::new(extension, view, contributed));

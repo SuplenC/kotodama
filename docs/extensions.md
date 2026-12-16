@@ -273,7 +273,7 @@ Below the Readings, the menu shows a row of its own for the text itself, of the 
 
 An Action can push a View over the search: `{"push_view": {"id": "...", "title": "...", "content": ...}}`, answering its `run_action` with `"keep_open"`. The content is one of:
 
-- `list`: Items, which typing filters as the search does. To filter it yourself, as for results from a web service, set `filters_itself: true`. You then get `filter_view` with the whole text on each keystroke, and answer with an `update_view`.
+- `list`: Items, which typing filters as the search does. To filter it yourself, as for results from a web service, set `filters_itself: true`. You then get `filter_view` with the whole text on each keystroke, and answer with an `update_view`. To open it already filtered, as when the user's query led to it, set `filter` to the text: the View opens with it typed into its filter box, and with `filters_itself` you send the Items that match it. Only `push_view` and `replace_view` read it; an `update_view` never changes what the user typed.
 - `form`: `fields`, each `{"id": "...", "label": "...", "input": {...}}`, and the `submit` button's label. Submitting it sends `submit_form` with the values by field id. The `input` is one of:
   - `text`: a line of text, `{"text": {"placeholder": "Tea", "default": "...", "secret": false}}`; `secret` hides what is typed. A string.
   - `text_area`: several lines, `{"text_area": {"placeholder": "...", "default": "..."}}`. A string.

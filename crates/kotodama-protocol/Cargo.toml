@@ -2,7 +2,7 @@
 name = "kotodama-protocol"
 # Its major.minor is the protocol version it speaks, PROTOCOL_VERSION: see
 # README.md.
-version = "1.0.0"
+version = "1.1.0"
 description = "The messages, framing and Manifest schema that the Kotodama Daemon, Front ends and Extensions share, and how they launch programs"
 edition.workspace = true
 license.workspace = true

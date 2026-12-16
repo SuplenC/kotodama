@@ -376,6 +376,7 @@ pub fn view(binds: &[Bind]) -> View {
         content: ViewContent::List {
             items,
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

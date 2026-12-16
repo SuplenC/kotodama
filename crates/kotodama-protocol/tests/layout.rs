@@ -946,6 +946,7 @@ fn view_contents() -> Vec<ViewContent> {
         ViewContent::List {
             items: vec![item(file())],
             filters_itself: true,
+            filter: "fir".into(),
         },
         ViewContent::Form {
             fields: vec![

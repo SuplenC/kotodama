@@ -54,6 +54,7 @@ fn a_list_views_items_lose_their_reserved_bindings() {
             content: ViewContent::List {
                 items: vec![note(vec![bound("forget-mine", "ctrl+shift+backspace")])],
                 filters_itself: false,
+                filter: String::new(),
             },
         },
     };

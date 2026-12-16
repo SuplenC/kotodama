@@ -267,6 +267,7 @@ pub fn repositories(number: u64, repositories: &[(&Repository, &Project)]) -> Vi
         content: ViewContent::List {
             items,
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

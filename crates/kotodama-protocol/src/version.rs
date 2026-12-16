@@ -59,7 +59,7 @@ impl fmt::Display for Version {
 /// version, and the `layout` test fails until it has one: a new minor version
 /// for a change that only adds, a new major one for any other. Every version
 /// released is kept, and the Daemon goes on talking to its peers.
-pub const PROTOCOL_VERSION: Version = Version::new(1, 0);
+pub const PROTOCOL_VERSION: Version = Version::new(1, 1);
 
 /// The oldest version the Daemon speaks: the protocol frozen at Kotodama's
 /// first release. The versions before it were never released.
@@ -211,13 +211,6 @@ pub(crate) fn encoding_for<R>(minor: u32, encode: impl FnOnce() -> R) -> R {
 ///
 /// Postcard is only spoken between peers on the same version, so it never
 /// sees a field left out.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "no field of the current major version is newer than its first minor version"
-    )
-)]
 pub(crate) fn unread<const MINOR: u32, T: ?Sized>(_: &T) -> bool {
     PEER_MINOR.get() < MINOR
 }

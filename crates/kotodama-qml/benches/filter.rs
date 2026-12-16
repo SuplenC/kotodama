@@ -119,6 +119,7 @@ fn bench(c: &mut Criterion) {
         content: ViewContent::List {
             items: (0..ITEMS).map(item).collect(),
             filters_itself: false,
+            filter: String::new(),
         },
     };
     let all = found(0..ITEMS, &[0]);

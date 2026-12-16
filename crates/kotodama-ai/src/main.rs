@@ -419,6 +419,7 @@ impl Extension {
                             .map(|(n, proposal)| proposal.item(proposal_id(request, n)))
                             .collect(),
                         filters_itself: false,
+                        filter: String::new(),
                     },
                 };
                 self.writer.send(&FromExtension::UpdateView(View {

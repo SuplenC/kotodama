@@ -311,6 +311,7 @@ impl Setup {
                     content: ViewContent::List {
                         items: corpus::items(),
                         filters_itself: false,
+                        filter: String::new(),
                     },
                 }),
             },

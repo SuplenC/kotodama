@@ -53,6 +53,7 @@ pub fn view(id: String, title: &str, offering: Vec<Item>) -> View {
         content: ViewContent::List {
             items,
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

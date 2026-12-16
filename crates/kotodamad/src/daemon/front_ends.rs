@@ -176,8 +176,8 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             });
         }
         // A menu that restarted shows the Views it had, bottom first, with
-        // nothing typed into them: a list that filters itself lists every
-        // Item again.
+        // nothing typed into them, not even the text a list opened with: a
+        // list that filters itself lists every Item again.
         for open in self.views.iter() {
             if open.filters_itself() {
                 self.extensions[open.extension.0].send(ToExtension::FilterView {
@@ -185,10 +185,14 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     text: String::new(),
                 });
             }
+            let mut view = open.view.clone();
+            if let ViewContent::List { filter, .. } = &mut view.content {
+                filter.clear();
+            }
             session.send(ToFrontEnd::PushView {
                 extension: self.extensions[open.extension.0].name().to_owned(),
-                view: open.view.clone(),
-                contributed: self.view_contributed(open.extension, &open.view),
+                contributed: self.view_contributed(open.extension, &view),
+                view,
             });
         }
         self.sessions.insert(id, session);

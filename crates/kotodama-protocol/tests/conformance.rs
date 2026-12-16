@@ -360,10 +360,12 @@ fn view_messages() -> Vec<FromExtension> {
         FromExtension::PushView(view(ViewContent::List {
             items: items(),
             filters_itself: false,
+            filter: String::new(),
         })),
         FromExtension::PushView(view(ViewContent::List {
             items: vec![],
             filters_itself: true,
+            filter: String::new(),
         })),
         FromExtension::PushView(view(ViewContent::Form {
             fields: form_fields(),
@@ -596,6 +598,7 @@ fn menu_and_view_messages() -> Vec<ToFrontEnd> {
             view: view(ViewContent::List {
                 items: items(),
                 filters_itself: false,
+                filter: String::new(),
             }),
             contributed: BTreeMap::from([(
                 "project".into(),

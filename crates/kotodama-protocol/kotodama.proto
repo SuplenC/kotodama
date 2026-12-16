@@ -1,4 +1,4 @@
-// The Kotodama protocol 1.0 as Protocol Buffers, for the `protobuf` Wire format.
+// The Kotodama protocol 1.1 as Protocol Buffers, for the `protobuf` Wire format.
 // Written by crates/kotodama-protocol/tests/layout.rs from the protocol's types; don't edit.
 //
 // Each frame (an ASCII length, a newline, then the payload) holds one message.
@@ -644,6 +644,7 @@ message ViewContent {
   message List {
     repeated Item items = 1;
     bool filters_itself = 2;
+    string filter = 3;
   }
 
   message Progress {

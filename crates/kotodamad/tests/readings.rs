@@ -757,6 +757,7 @@ fn a_reading_with_the_id_of_one_of_its_extensions_view_items_is_rejected() {
             content: ViewContent::List {
                 items: vec![item("sum", "Sum tool", kind)],
                 filters_itself: false,
+                filter: String::new(),
             },
         }),
     );
