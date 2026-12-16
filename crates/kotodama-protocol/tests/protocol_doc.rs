@@ -106,7 +106,7 @@ fn describe(label: &str) -> Option<&'static str> {
         "Clipboard::image" => "An image: its MIME type, and its bytes, base64 in JSON and MessagePack.",
         "ViewContent::list" => {
             "Items to pick from, whose Actions run like a Result's. Typing filters them in the Daemon, unless \
-             `filters_itself` is set: then the Extension gets `filter_view`."
+             `filters_itself` is set: then the Extension gets `filter_view`. `filter` is typed in as it opens."
         }
         "ViewContent::form" => {
             "Fields to fill in, and the submit button's label; submitting sends `submit_form`. A field is required \

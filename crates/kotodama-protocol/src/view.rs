@@ -40,6 +40,13 @@ pub enum ViewContent {
         /// and it answers with an `update_view` holding the Items to show.
         #[serde(default)]
         filters_itself: bool,
+        /// The text the View opens with in its filter, as though the user had
+        /// typed it: the Daemon sends the matches for it with the View, and
+        /// an Extension that filters the list itself sends the Items that
+        /// match it. It applies when the View is pushed or replaces another;
+        /// an `update_view` never changes what is typed.
+        #[serde(default, skip_serializing_if = "crate::version::unread::<1, _>")]
+        filter: String,
     },
     /// Fields to fill in. Submitting sends the values back to the Extension.
     Form {

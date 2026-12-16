@@ -34,6 +34,7 @@ fn list(id: &str, items: Vec<Item>) -> View {
         content: ViewContent::List {
             items,
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }
@@ -355,6 +356,7 @@ fn a_list_view_that_filters_itself_is_sent_what_is_typed() {
     view.content = ViewContent::List {
         items: vec![],
         filters_itself: true,
+        filter: String::new(),
     };
     h.send(&files, FromExtension::PushView(view));
     ui.drain();
@@ -371,6 +373,94 @@ fn a_list_view_that_filters_itself_is_sent_what_is_typed() {
     assert_eq!(sent(&ui), [], "the Extension answers with an update");
 }
 
+/// `reading()`, opening with `text` in its filter.
+fn reading_filtered(text: &str) -> View {
+    let mut view = reading();
+    if let ViewContent::List { filter, .. } = &mut view.content {
+        *filter = text.into();
+    }
+    view
+}
+
+#[test]
+fn a_list_view_that_opens_filtered_comes_with_its_matches() {
+    let mut h = Harness::new(vec![plain("files")]);
+    let files = h.up(0);
+    let typed = h.front_end();
+    h.send(&files, FromExtension::PushView(reading()));
+    filter(&mut h, &typed, "recent", "read");
+    let as_typed = sent(&typed).pop().expect("matches for what was typed");
+
+    h.send(&files, FromExtension::PushView(reading_filtered("read")));
+    let sent = sent(&typed);
+    assert!(matches!(&sent[..], [ToFrontEnd::PushView { .. }, _]), "{sent:?}");
+    assert_eq!(sent[1], as_typed, "the same matches as typing the text");
+    // It counts as typed: the Items updating are matched again.
+    h.send(&files, FromExtension::UpdateView(reading()));
+    let sent = self::sent(&typed);
+    assert_eq!(matches(&sent[1]).0, "read", "{sent:?}");
+}
+
+#[test]
+fn a_list_view_that_replaces_another_opens_filtered_too() {
+    let mut h = Harness::new(vec![plain("files")]);
+    let files = h.up(0);
+    let ui = h.front_end();
+    h.send(&files, FromExtension::PushView(detail("first")));
+    ui.drain();
+
+    h.send(
+        &files,
+        FromExtension::ReplaceView {
+            view: "first".into(),
+            with: reading_filtered("read"),
+        },
+    );
+    let sent = sent(&ui);
+    assert!(matches!(&sent[..], [ToFrontEnd::ReplaceView { .. }, _]), "{sent:?}");
+    assert_eq!(matches(&sent[1]).0, "read");
+}
+
+#[test]
+fn a_list_that_filters_itself_and_opens_filtered_is_not_asked_to_filter_again() {
+    let mut h = Harness::new(vec![plain("files")]);
+    let files = h.up(0);
+    let ui = h.front_end();
+    let mut view = reading_filtered("rea");
+    if let ViewContent::List { filters_itself, .. } = &mut view.content {
+        *filters_itself = true;
+    }
+    files.drain();
+    h.send(&files, FromExtension::PushView(view));
+    assert!(matches!(&sent(&ui)[..], [ToFrontEnd::PushView { .. }]));
+    assert_eq!(files.drain(), [], "its Items match the text already");
+}
+
+#[test]
+fn a_front_end_that_connects_shows_a_list_that_opened_filtered_with_nothing_typed() {
+    let mut h = Harness::new(vec![plain("files")]);
+    let files = h.up(0);
+    h.front_end();
+    h.send(&files, FromExtension::PushView(reading_filtered("read")));
+
+    let ui = connects(&mut h);
+    let sent = sent(&ui);
+    let shown = sent
+        .iter()
+        .find_map(|message| match message {
+            ToFrontEnd::PushView { view, .. } => Some(view),
+            _ => None,
+        })
+        .expect("the View is shown");
+    assert_eq!(shown.content, reading().content, "{sent:?}");
+    assert!(
+        !sent
+            .iter()
+            .any(|message| matches!(message, ToFrontEnd::FilteredView { .. })),
+        "{sent:?}"
+    );
+}
+
 #[test]
 fn a_front_end_that_connects_clears_what_a_list_that_filters_itself_was_filtered_by() {
     let mut h = Harness::new(vec![plain("files")]);
@@ -380,6 +470,7 @@ fn a_front_end_that_connects_clears_what_a_list_that_filters_itself_was_filtered
     view.content = ViewContent::List {
         items: vec![],
         filters_itself: true,
+        filter: String::new(),
     };
     h.send(&files, FromExtension::PushView(view));
     filter(&mut h, &ui, "recent", "rea");

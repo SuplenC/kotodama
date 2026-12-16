@@ -268,6 +268,7 @@ pub fn list_view(history: &History) -> View {
             items: history.entries().map(|entry| clip_item(history, entry)).collect(),
             // Typing filters it in the Daemon, newest first within a Tier.
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

@@ -117,6 +117,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     view: view.clone(),
                     contributed: contributed.clone(),
                 });
+                self.filter_as_opened(id, &view);
             }
             FromExtension::UpdateView(view) => self.update_view(id, &name, &view),
             FromExtension::PopView { view } => {
@@ -139,6 +140,7 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
                     with: with.clone(),
                     contributed: contributed.clone(),
                 });
+                self.filter_as_opened(id, &with);
             }
             FromExtension::JobProgress(job) => self.job_progress(id, &name, job),
             FromExtension::RequestActionCatalog => self.send_catalog(id, &name),
@@ -335,6 +337,31 @@ impl<L: Launcher, D: Desktop, S: Store> Daemon<L, D, S> {
             if let Some(text) = session.filter(id, &view_id).map(str::to_owned) {
                 self.send_filtered(front_end, id, &view_id, text);
             }
+        }
+    }
+
+    /// A list View the Daemon filters that opens with text in its filter:
+    /// every menu takes the text as typed, and its matches follow the View,
+    /// so the View shows filtered without waiting for the menu to ask. A
+    /// list that filters itself came with its Items for the text already.
+    pub(super) fn filter_as_opened(&mut self, id: ExtensionId, view: &View) {
+        let ViewContent::List {
+            filters_itself: false,
+            filter,
+            ..
+        } = &view.content
+        else {
+            return;
+        };
+        if filter.is_empty() {
+            return;
+        }
+        let ids: Vec<FrontEndId> = self.sessions.keys().copied().collect();
+        for front_end in ids {
+            if let Some(session) = self.sessions.get_mut(&front_end) {
+                session.set_filter(id, &view.id, filter.clone());
+            }
+            self.send_filtered(front_end, id, &view.id, filter.clone());
         }
     }
 

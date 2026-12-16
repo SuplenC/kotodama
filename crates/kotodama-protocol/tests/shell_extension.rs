@@ -178,6 +178,7 @@ fn the_shell_examples_hidden_bookmarks_item_lists_them_in_a_view_it_leaves_the_d
     let ViewContent::List {
         items: listed,
         filters_itself,
+        ..
     } = view.content
     else {
         panic!("expected a list View")
