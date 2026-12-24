@@ -2,11 +2,13 @@
 //! the ones with a description as Indexed items, and every one in the
 //! Shortcuts View, grouped by modifier.
 //!
-//! Under Hyprland's Lua config every bind runs a Lua function: its dispatcher
-//! is `__lua`, and its argument the function's reference in the Lua
-//! registry. A bind on a keycode (`code:12`) has no key name in `j/binds`;
-//! its keycode is there under hyprlang, and under Lua only in the plain
-//! `binds` listing.
+//! Under Hyprland's Lua config every bind runs a Lua function: its argument is the function's
+//! reference in the Lua registry, and its dispatcher says nothing runnable. Hyprland 0.56 writes
+//! `__lua` there; 0.57 writes what the config bound, as Lua prints it: `HL.Dispatcher(exec_cmd)`
+//! for an `hl.dsp` dispatcher, `function: 0x…` for a function.
+//!
+//! A bind on a keycode (`code:12`) has no key name in `j/binds`; its keycode is there under
+//! hyprlang, and under Lua only in the plain `binds` listing.
 //!
 //! # Owns
 //!
@@ -44,8 +46,12 @@ pub const OPEN: &str = "open";
 pub const KIND: &str = "hyprland.shortcut";
 const SHORTCUTS_KIND: &str = "hyprland.shortcuts";
 const ICON: &str = "input-keyboard";
-/// The dispatcher of every bind in Hyprland's Lua config.
+/// The dispatcher of every bind in Hyprland 0.56's Lua config.
 const LUA: &str = "__lua";
+/// How Hyprland 0.57 starts the dispatcher of a Lua bind to an `hl.dsp` dispatcher.
+const LUA_DISPATCHER: &str = "HL.Dispatcher(";
+/// How Hyprland 0.57 starts the dispatcher of a Lua bind to a function.
+const LUA_FUNCTION: &str = "function: ";
 /// How a key is written on a keycode, in a config and in the plain listing.
 const CODE: &str = "code:";
 /// What the plain `binds` listing puts before a bind's key.
@@ -109,6 +115,8 @@ impl Bind {
     /// Whether the bind runs a function of Hyprland's Lua config.
     pub fn is_lua(&self) -> bool {
         self.dispatcher == LUA
+            || self.dispatcher.starts_with(LUA_DISPATCHER)
+            || self.dispatcher.starts_with(LUA_FUNCTION)
     }
 
     /// Whether the bind is on a keycode, which [`name_keys`] names.
