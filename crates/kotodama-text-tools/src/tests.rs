@@ -285,7 +285,10 @@ fn count_shows_the_counts_in_a_list_view() {
     };
 
     assert_eq!(view.id, COUNTS_VIEW);
-    let ViewContent::List { items, filters_itself } = view.content else {
+    let ViewContent::List {
+        items, filters_itself, ..
+    } = view.content
+    else {
         panic!("a list View");
     };
     assert!(!filters_itself);

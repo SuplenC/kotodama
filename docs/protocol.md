@@ -1,8 +1,8 @@
-<!-- Written by crates/kotodama-protocol/tests/protocol_doc.rs from tests/layouts/1.0.txt; don't edit. Rerun it with KOTODAMA_BLESS_LAYOUT=1 after the layout changes. -->
+<!-- Written by crates/kotodama-protocol/tests/protocol_doc.rs from tests/layouts/1.1.txt; don't edit. Rerun it with KOTODAMA_BLESS_LAYOUT=1 after the layout changes. -->
 
-# The Kotodama protocol 1.0, message by message
+# The Kotodama protocol 1.1, message by message
 
-Every message of protocol 1.0, as JSON, with a sample of each. The samples are the ones pinned for this version, so they are exactly what the Daemon sends and reads. Each sets every field, even the optional ones. [extensions.md](extensions.md) is the guide to writing an Extension; this is the reference beside it.
+Every message of protocol 1.1, as JSON, with a sample of each. The samples are the ones pinned for this version, so they are exactly what the Daemon sends and reads. Each sets every field, even the optional ones. [extensions.md](extensions.md) is the guide to writing an Extension; this is the reference beside it.
 
 - A message is an object with one key, its name, holding its fields: `{"remove_items": {"ids": ["a"]}}`. A message without fields is its name as a string: `"request_action_catalog"`.
 - Each message travels in one frame: its length in bytes as decimal digits, a newline, then the message.
@@ -1153,7 +1153,7 @@ The `content` of a View an Extension pushes, updates or replaces.
 
 ### `list`
 
-Items to pick from, whose Actions run like a Result's. Typing filters them in the Daemon, unless `filters_itself` is set: then the Extension gets `filter_view`.
+Items to pick from, whose Actions run like a Result's. Typing filters them in the Daemon, unless `filters_itself` is set: then the Extension gets `filter_view`. `filter` is typed in as it opens.
 
 ```json
 {
@@ -1208,7 +1208,8 @@ Items to pick from, whose Actions run like a Result's. Typing filters them in th
         "text": null
       }
     ],
-    "filters_itself": true
+    "filters_itself": true,
+    "filter": "fir"
   }
 }
 ```

@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "kotodama-extension"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "kotodama-protocol",
  "libc",
@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "kotodama-protocol"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64",
  "bilrost",

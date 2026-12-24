@@ -703,6 +703,7 @@ fn branches() -> View {
                 },
             )],
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

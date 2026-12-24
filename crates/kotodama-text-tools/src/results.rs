@@ -165,6 +165,7 @@ pub(crate) fn counts_view(text: &str) -> View {
         content: ViewContent::List {
             items: count_items(text, COUNT).into(),
             filters_itself: false,
+            filter: String::new(),
         },
     }
 }

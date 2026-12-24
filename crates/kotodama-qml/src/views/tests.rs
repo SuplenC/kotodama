@@ -103,7 +103,11 @@ fn list(id: &str, items: Vec<Item>, filters_itself: bool) -> View {
     View {
         id: id.into(),
         title: id.into(),
-        content: ViewContent::List { items, filters_itself },
+        content: ViewContent::List {
+            items,
+            filters_itself,
+            filter: String::new(),
+        },
     }
 }
 
@@ -468,6 +472,63 @@ fn typing_in_a_list_view_asks_the_daemon_and_shows_its_matches_best_first() {
     assert_eq!(views.set_filter(""), Some(filter("bookmarks", "all", "")));
     assert_eq!(titles(&views), ["alpha", "beta", "gamma"], "at once");
     assert_eq!(views.top().unwrap().filter, "");
+}
+
+/// `list`, opening with `text` in its filter.
+fn opening_filtered(id: &str, items: Vec<Item>, filters_itself: bool, text: &str) -> View {
+    let mut view = list(id, items, filters_itself);
+    if let ViewContent::List { filter, .. } = &mut view.content {
+        *filter = text.into();
+    }
+    view
+}
+
+#[test]
+fn a_list_view_opens_with_its_text_typed_and_takes_the_daemons_matches_for_it() {
+    let mut views = Views::default();
+    views.push(
+        "bookmarks".into(),
+        opening_filtered("all", vec![url("alpha"), url("beta"), url("gamma")], false, "ga"),
+        none(),
+    );
+    assert_eq!(views.top().unwrap().filter, "ga");
+    assert_eq!(views.set_filter("ga"), None, "the Daemon is filtering it already");
+    assert_eq!(
+        views.filtered("bookmarks", "all", "ga", vec![found(2, &[0, 1])]),
+        Shown::Rows
+    );
+    assert_eq!(titles(&views), ["gamma"]);
+    // Esc empties it like any typed text, and every Item shows.
+    assert_eq!(views.set_filter(""), Some(filter("bookmarks", "all", "")));
+    assert_eq!(titles(&views), ["alpha", "beta", "gamma"]);
+}
+
+#[test]
+fn an_update_keeps_what_was_typed_over_the_text_a_list_opens_with() {
+    let mut views = Views::default();
+    views.push(
+        "search".into(),
+        opening_filtered("web", vec![url("alpha")], true, "al"),
+        none(),
+    );
+    views.set_filter("alp");
+    let updated = opening_filtered("web", vec![url("alpha")], true, "something else");
+    assert!(views.update("search".into(), updated, none()));
+    assert_eq!(views.top().unwrap().filter, "alp");
+}
+
+#[test]
+fn a_replacing_list_view_opens_with_its_text_typed() {
+    let mut views = Views::default();
+    views.push("search".into(), detail("first"), none());
+    views.replace(
+        "search".into(),
+        "first",
+        opening_filtered("web", vec![url("alpha")], true, "al"),
+        none(),
+    );
+    assert_eq!(views.top().unwrap().filter, "al");
+    assert_eq!(titles(&views), ["alpha"], "its Extension sent what matches");
 }
 
 #[test]

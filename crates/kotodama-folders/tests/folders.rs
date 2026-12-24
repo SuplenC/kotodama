@@ -812,7 +812,10 @@ fn a_bare_number_picks_among_the_projects_on_a_forge_the_one_worked_in_last_firs
     };
     assert_eq!(folders.outcome(7, |_| false), Outcome::KeepOpen);
 
-    let ViewContent::List { items, filters_itself } = &view.content else {
+    let ViewContent::List {
+        items, filters_itself, ..
+    } = &view.content
+    else {
         panic!("expected a list View");
     };
     assert!(!filters_itself);

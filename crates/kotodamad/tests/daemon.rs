@@ -770,6 +770,7 @@ fn an_extension_cant_bind_a_key_the_menu_keeps_for_itself() {
             content: ViewContent::List {
                 items: vec![item],
                 filters_itself: false,
+                filter: String::new(),
             },
         }),
     );
