@@ -181,6 +181,33 @@ fn a_lua_bind_isnt_found_by_its_functions_reference() {
 }
 
 #[test]
+fn a_hyprland_0_57_lua_bind_runs_from_the_lua_registry_whatever_it_bound() {
+    let binds = binds::parse(
+        r#"[
+            {"modmask": 65, "key": "D", "description": "Docker", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "63"},
+            {"modmask": 64, "key": "W", "dispatcher": "function: 0x5e085c260560", "arg": "70"}
+        ]"#,
+    )
+    .expect("parse the Hyprland 0.57 binds");
+
+    let dispatches: Vec<_> = binds.iter().map(Bind::dispatch).collect();
+    let ViewContent::List { items: rows, .. } = binds::view(&binds).content else {
+        panic!("a list View");
+    };
+
+    assert_eq!(
+        dispatches,
+        [
+            Some("debug.getregistry()[63]".to_owned()),
+            Some("debug.getregistry()[70]".to_owned())
+        ]
+    );
+    let function = rows.iter().find(|row| row.title == "SUPER + W").unwrap();
+    assert_eq!(function.subtitle.as_deref(), Some("Lua function"));
+    assert!(function.keywords.is_empty(), "{:?}", function.keywords);
+}
+
+#[test]
 fn a_lua_bind_on_a_keycode_gets_it_from_the_plain_listing() {
     let mut binds = recorded_lua();
     // Under Lua, `j/binds` has neither the key nor the keycode.
